@@ -183,12 +183,14 @@ async function parseWithHTMLScraping(url: string): Promise<{
     console.log('Attempting HTML scraping parse for:', url);
     
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
     
     const response = await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; Wishbone/1.0)',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.5',
       },
     });
     
@@ -202,51 +204,98 @@ async function parseWithHTMLScraping(url: string): Promise<{
     const html = await response.text();
     const result: any = {};
     
-    // Title
-    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i) ||
-                       html.match(/property="og:title"[^>]*content="([^"]+)"/i) ||
-                       html.match(/name="title"[^>]*content="([^"]+)"/i);
-    if (titleMatch) {
-      result.title = titleMatch[1]
-        .replace(/&[^;]+;/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 200);
+    // Title - multiple patterns
+    const titlePatterns = [
+      /property="og:title"[^>]*content="([^"]+)"/i,
+      /name="twitter:title"[^>]*content="([^"]+)"/i,
+      /<title[^>]*>([^<]+)<\/title>/i,
+      /\"name\":\s*\"([^"]{10,200})\"/i,
+      /\"title\":\s*\"([^"]{10,200})\"/i,
+    ];
+    
+    for (const pattern of titlePatterns) {
+      const match = html.match(pattern);
+      if (match) {
+        result.title = match[1]
+          .replace(/&quot;/g, '"')
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&#39;/g, "'")
+          .replace(/&[^;]+;/g, ' ')
+          .replace(/\s+/g, ' ')
+          .replace(/\s*[-|]\s*[^-|]*$/i, '') // Remove site name suffix
+          .trim()
+          .slice(0, 200);
+        if (result.title.length > 10) break;
+      }
     }
     
-    // Image
-    const imageMatch = html.match(/property="og:image"[^>]*content="([^"]+)"/i) ||
-                       html.match(/name="twitter:image"[^>]*content="([^"]+)"/i);
-    if (imageMatch) {
-      result.imageUrl = imageMatch[1];
+    // Image - multiple patterns
+    const imagePatterns = [
+      /property="og:image"[^>]*content="([^"]+)"/i,
+      /name="twitter:image"[^>]*content="([^"]+)"/i,
+      /\"image\":\s*\"(https?:\/\/[^"]+)"/i,
+      /\"imageUrl\":\s*\"(https?:\/\/[^"]+)"/i,
+      /<img[^>]*src="(https?:\/\/[^"]+)"[^>]*(?:data-|class="[^"]*product[^"]*)/i,
+    ];
+    
+    for (const pattern of imagePatterns) {
+      const match = html.match(pattern);
+      if (match) {
+        let imgUrl = match[1];
+        // Skip tiny images, logos, icons
+        if (!imgUrl.includes('logo') && !imgUrl.includes('icon') && !imgUrl.includes('sprite')) {
+          result.imageUrl = imgUrl;
+          break;
+        }
+      }
     }
     
-    // Price - look for common patterns
+    // Price - enhanced patterns
     const pricePatterns = [
-      /\$(\d+\.?\d{0,2})/,
-      /price[":>\s]+\$?(\d+\.?\d{0,2})/i,
-      /\"price\":\s*\"?\$?(\d+\.?\d{0,2})/i,
+      /\"price\":\s*\"?\$?(\d+\.?\d{0,2})\b/i,
+      /\"currentPrice\":\s*\"?\$?(\d+\.?\d{0,2})\b/i,
+      /property="og:price:amount"[^>]*content="(\d+\.?\d{0,2})"/i,
+      /content="price:amount:(\d+\.?\d{0,2})"/i,
+      /<span[^>]*class="[^"]*price[^"]*"[^>]*>\$?(\d+\.?\d{0,2})</i,
+      /price[":>\s]+\$(\d+\.?\d{0,2})\b/i,
+      /\$(\d+\.\d{2})\b/,
     ];
     
     for (const pattern of pricePatterns) {
       const match = html.match(pattern);
       if (match) {
-        result.price = parseFloat(match[1]);
+        const price = parseFloat(match[1]);
+        if (price > 0 && price < 100000) {
+          result.price = price;
+          break;
+        }
+      }
+    }
+    
+    // Brand - multiple patterns
+    const brandPatterns = [
+      /\"brand\":\s*\{[^}]*\"name\":\s*\"([^"]+)\"/i,
+      /\"brand\":\s*\"([^"]+)\"/i,
+      /property="og:brand"[^>]*content="([^"]+)"/i,
+      /property="product:brand"[^>]*content="([^"]+)"/i,
+    ];
+    
+    for (const pattern of brandPatterns) {
+      const match = html.match(pattern);
+      if (match) {
+        result.brand = match[1].trim();
         break;
       }
     }
     
-    // Brand
-    const brandMatch = html.match(/property="og:site_name"[^>]*content="([^"]+)"/i) ||
-                       html.match(/\"brand\"[":>\s]+\"([^"]+)\"/i);
-    if (brandMatch) {
-      result.brand = brandMatch[1];
-    } else {
-      // Extract from URL hostname
+    // Fallback brand from hostname
+    if (!result.brand) {
       try {
         const urlObj = new URL(url);
-        const hostname = urlObj.hostname.replace('www.', '');
-        result.brand = hostname.split('.')[0];
+        const hostname = urlObj.hostname.replace('www.', '').replace('m.', '');
+        result.brand = hostname.split('.')[0].charAt(0).toUpperCase() + hostname.split('.')[0].slice(1);
       } catch {}
     }
     
