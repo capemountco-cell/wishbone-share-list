@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { HeroLogo } from '@/components/HeroLogo';
 import { ModalCreateList } from '@/components/ModalCreateList';
 import { ModalEnterPin } from '@/components/ModalEnterPin';
+import { LatestGiftsFeed } from '@/components/LatestGiftsFeed';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
@@ -105,12 +106,10 @@ const Index = () => {
           </Button>
         </div>
 
-        {/* Latest Gift Ideas placeholder - can be expanded later */}
-        <div className="pt-12">
-          <h2 className="text-2xl font-bold text-foreground mb-4">Latest Gift Ideas</h2>
-          <p className="text-sm text-muted-foreground">Create your first wishlist to get started!</p>
-        </div>
       </div>
+
+      {/* Latest Gift Ideas Feed */}
+      <LatestGiftsFeed />
 
       {/* Modals */}
       <ModalCreateList

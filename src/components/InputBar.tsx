@@ -24,7 +24,7 @@ export const InputBar = ({ onAddItem, isAdding }: InputBarProps) => {
         <div 
           className="InputContainer flex gap-2"
           style={{
-            border: '1px solid #E0E0E0',
+            border: '1px solid #D7D7D7',
             borderRadius: '12px',
             background: '#FAFAFA',
             boxShadow: 'none',
@@ -45,12 +45,13 @@ export const InputBar = ({ onAddItem, isAdding }: InputBarProps) => {
               boxShadow: 'none',
               background: 'transparent',
               width: '100%',
-              padding: '0 2px',
+              padding: '12px 14px',
               fontSize: '16px',
               color: '#333',
             }}
             onFocus={(e) => {
-              e.target.style.boxShadow = 'inset 0 0 0 1px #B97C88';
+              e.target.style.outline = 'none';
+              e.target.style.boxShadow = '0 0 0 3px rgba(0,0,0,0.06)';
             }}
             onBlur={(e) => {
               e.target.style.boxShadow = 'none';
@@ -62,7 +63,7 @@ export const InputBar = ({ onAddItem, isAdding }: InputBarProps) => {
             className="BtnAddProduct"
             style={{
               border: 'none',
-              background: '#B97B89',
+              background: '#7E2035',
               color: '#FFFFFF',
               fontWeight: '500',
               borderRadius: '12px',

@@ -61,6 +61,42 @@ export type Database = {
           },
         ]
       }
+      latest_gifts: {
+        Row: {
+          added_at: string
+          has_image: boolean | null
+          id: string
+          image_url: string | null
+          list_id: string | null
+          merchant: string | null
+          price: number | null
+          product_url: string
+          title: string | null
+        }
+        Insert: {
+          added_at?: string
+          has_image?: boolean | null
+          id?: string
+          image_url?: string | null
+          list_id?: string | null
+          merchant?: string | null
+          price?: number | null
+          product_url: string
+          title?: string | null
+        }
+        Update: {
+          added_at?: string
+          has_image?: boolean | null
+          id?: string
+          image_url?: string | null
+          list_id?: string | null
+          merchant?: string | null
+          price?: number | null
+          product_url?: string
+          title?: string | null
+        }
+        Relationships: []
+      }
       lists: {
         Row: {
           created_at: string

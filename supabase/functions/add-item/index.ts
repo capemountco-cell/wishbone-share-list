@@ -300,6 +300,25 @@ serve(async (req) => {
 
     console.log(`[${requestId}] Item saved successfully with ID: ${data.id}`);
     
+    // Also insert into latest_gifts for the home page feed
+    try {
+      await supabase
+        .from('latest_gifts')
+        .insert({
+          title: productData.title || null,
+          price: productData.price || null,
+          image_url: productData.imageUrl || null,
+          merchant: productData.brand || null,
+          product_url: normalizedUrl,
+          list_id: listId,
+          has_image: !!productData.imageUrl
+        });
+      console.log(`[${requestId}] Added to latest_gifts feed`);
+    } catch (giftError) {
+      // Log but don't fail the request if latest_gifts insert fails
+      console.error(`[${requestId}] Failed to insert into latest_gifts:`, giftError);
+    }
+    
     return new Response(
       JSON.stringify({ 
         status, 
