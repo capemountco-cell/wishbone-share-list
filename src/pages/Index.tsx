@@ -101,15 +101,18 @@ const Index = () => {
             onClick={() => setShowPinModal(true)}
             variant="outline"
             className="w-full rounded-xl h-14 text-base font-semibold border-2"
+            aria-label="Open a wishlist"
           >
-            Open My Wishlist
+            Open a wishlist
           </Button>
         </div>
 
       </div>
 
       {/* Latest Gift Ideas Feed */}
-      <LatestGiftsFeed />
+      <div className="mt-40 md:mt-24 lg:mt-28">
+        <LatestGiftsFeed />
+      </div>
 
       {/* Modals */}
       <ModalCreateList
