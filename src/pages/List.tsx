@@ -12,6 +12,8 @@ import { toast } from 'sonner';
 interface Item {
   id: string;
   url: string;
+  affiliate_url?: string;
+  merchant?: string;
   title?: string;
   brand?: string;
   price?: number;
@@ -98,6 +100,8 @@ const List = () => {
       const mappedItems: Item[] = data.map(item => ({
         id: item.id,
         url: item.url,
+        affiliate_url: item.affiliate_url || undefined,
+        merchant: item.merchant || undefined,
         title: item.title || undefined,
         brand: item.brand || undefined,
         price: item.price ? Number(item.price) : undefined,
@@ -215,6 +219,8 @@ const List = () => {
                 key={item.id}
                 id={item.id}
                 url={item.url}
+                affiliateUrl={item.affiliate_url}
+                merchant={item.merchant}
                 title={item.title}
                 brand={item.brand}
                 price={item.price}

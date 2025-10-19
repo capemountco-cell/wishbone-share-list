@@ -7,6 +7,7 @@ interface LatestGiftCardProps {
   imageUrl?: string;
   merchant?: string;
   productUrl: string;
+  affiliateUrl?: string;
   hasImage: boolean;
 }
 
@@ -16,10 +17,13 @@ export const LatestGiftCard = ({
   imageUrl,
   merchant,
   productUrl,
+  affiliateUrl,
   hasImage,
 }: LatestGiftCardProps) => {
   const openProductUrl = () => {
-    window.open(productUrl, '_blank', 'noopener,noreferrer');
+    // Use affiliate URL for Amazon, otherwise use product URL
+    const urlToOpen = affiliateUrl || productUrl;
+    window.open(urlToOpen, '_blank', 'noopener,noreferrer');
   };
 
   const formattedPrice = price 

@@ -6,6 +6,68 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+// Amazon URL utilities
+function isAmazonUrl(url: string): boolean {
+  try {
+    const urlObj = new URL(url);
+    return urlObj.hostname.includes('amazon.');
+  } catch {
+    return false;
+  }
+}
+
+function canonicalizeAmazonUrl(url: string): string {
+  try {
+    const urlObj = new URL(url);
+    
+    // Extract ASIN from various Amazon URL formats
+    let asin = '';
+    
+    // Handle /dp/ format
+    const dpMatch = urlObj.pathname.match(/\/dp\/([A-Z0-9]{10})/);
+    if (dpMatch) {
+      asin = dpMatch[1];
+    }
+    
+    // Handle /gp/product/ format
+    const gpMatch = urlObj.pathname.match(/\/gp\/product\/([A-Z0-9]{10})/);
+    if (gpMatch) {
+      asin = gpMatch[1];
+    }
+    
+    if (asin) {
+      // Return canonical dp format
+      return `https://${urlObj.hostname}/dp/${asin}`;
+    }
+    
+    // If no ASIN found, return cleaned URL without query params
+    return `${urlObj.protocol}//${urlObj.hostname}${urlObj.pathname}`;
+  } catch {
+    return url;
+  }
+}
+
+function addAmazonTag(canonicalUrl: string, tag: string): string {
+  try {
+    const url = new URL(canonicalUrl);
+    url.searchParams.set('tag', tag);
+    return url.toString();
+  } catch {
+    return canonicalUrl;
+  }
+}
+
+function getMerchantFromUrl(url: string): string {
+  try {
+    const urlObj = new URL(url);
+    const hostname = urlObj.hostname.replace('www.', '');
+    // Title case the hostname
+    return hostname.split('.')[0].charAt(0).toUpperCase() + hostname.split('.')[0].slice(1);
+  } catch {
+    return 'Unknown';
+  }
+}
+
 // Normalize and clean URL
 function normalizeUrl(url: string): string {
   let cleaned = url.trim().replace(/[""]/g, '"');
@@ -223,9 +285,35 @@ serve(async (req) => {
 
     console.log(`[${requestId}] Processing URL: ${url}`);
     
+    // Create Supabase client early to fetch config
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const supabase = createClient(supabaseUrl, supabaseKey);
+    
+    // Get Amazon associate tag from config
+    const { data: configData } = await supabase
+      .from('app_config')
+      .select('value')
+      .eq('key', 'amazon_associate_tag')
+      .maybeSingle();
+    
+    const amazonTag = configData?.value || 'wishbone05-20';
+    
     // Normalize URL
+    const originalUrl = url;
     const normalizedUrl = normalizeUrl(url);
     console.log(`[${requestId}] Normalized URL: ${normalizedUrl}`);
+    
+    // Process Amazon URLs
+    const merchant = getMerchantFromUrl(normalizedUrl);
+    let canonicalUrl = normalizedUrl;
+    let affiliateUrl = normalizedUrl;
+    
+    if (isAmazonUrl(normalizedUrl)) {
+      canonicalUrl = canonicalizeAmazonUrl(normalizedUrl);
+      affiliateUrl = addAmazonTag(canonicalUrl, amazonTag);
+      console.log(`[${requestId}] Amazon URL - canonical: ${canonicalUrl}, affiliate: ${affiliateUrl}`);
+    }
     
     // Validate URL
     try {
@@ -268,11 +356,6 @@ serve(async (req) => {
     const status = productData.title || productData.imageUrl ? 'full' : 'partial';
     console.log(`[${requestId}] Parse status: ${status}, adapter: ${adapterUsed}`);
     
-    // Create Supabase client
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-    const supabase = createClient(supabaseUrl, supabaseKey);
-    
     // Save to database
     const { data, error } = await supabase
       .from('items')
@@ -280,6 +363,10 @@ serve(async (req) => {
         {
           list_id: listId,
           url: normalizedUrl,
+          original_url: originalUrl,
+          canonical_url: canonicalUrl,
+          affiliate_url: affiliateUrl,
+          merchant: merchant,
           title: productData.title || null,
           brand: productData.brand || null,
           price: productData.price || null,
@@ -308,8 +395,9 @@ serve(async (req) => {
           title: productData.title || null,
           price: productData.price || null,
           image_url: productData.imageUrl || null,
-          merchant: productData.brand || null,
+          merchant: merchant,
           product_url: normalizedUrl,
+          affiliate_url: affiliateUrl,
           list_id: listId,
           has_image: !!productData.imageUrl
         });

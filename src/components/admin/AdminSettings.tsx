@@ -1,15 +1,114 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
+import { supabase } from '@/integrations/supabase/client';
 
 export const AdminSettings = () => {
   const [allowedDomains, setAllowedDomains] = useState('amazon.com, walmart.com, target.com');
   const [reparseUrl, setReparseUrl] = useState('');
+  const [amazonTag, setAmazonTag] = useState('');
+  const [retrofitExisting, setRetrofitExisting] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    fetchAmazonTag();
+  }, []);
+
+  const fetchAmazonTag = async () => {
+    const { data } = await supabase
+      .from('app_config')
+      .select('value')
+      .eq('key', 'amazon_associate_tag')
+      .maybeSingle();
+    
+    if (data) {
+      setAmazonTag(data.value);
+    }
+  };
 
   const handleSaveDomains = () => {
     toast.success('Domain settings saved');
+  };
+
+  const handleSaveAmazonTag = async () => {
+    if (!amazonTag) {
+      toast.error('Please enter an Amazon tag');
+      return;
+    }
+
+    setIsLoading(true);
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      if (!session) {
+        toast.error('Not authenticated');
+        return;
+      }
+
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/update-amazon-tag`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ tag: amazonTag }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to update tag');
+      }
+
+      toast.success('Amazon tag updated successfully');
+
+      // If retrofit option is checked, run the retag function
+      if (retrofitExisting) {
+        await handleRetrofitAmazon();
+      }
+    } catch (error) {
+      console.error('Error updating Amazon tag:', error);
+      toast.error('Failed to update Amazon tag');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleRetrofitAmazon = async () => {
+    setIsLoading(true);
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      if (!session) {
+        toast.error('Not authenticated');
+        return;
+      }
+
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/retag-amazon`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ dryRun: false }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to retrofit');
+      }
+
+      const result = await response.json();
+      toast.success(`Updated ${result.updatedCount} Amazon items`);
+    } catch (error) {
+      console.error('Error retrofitting Amazon links:', error);
+      toast.error('Failed to retrofit Amazon links');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleReparse = () => {
@@ -22,6 +121,35 @@ export const AdminSettings = () => {
 
   return (
     <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Amazon Associate Tag</CardTitle>
+          <CardDescription>
+            Configure your Amazon Associates tracking tag
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Input
+            placeholder="wishbone05-20"
+            value={amazonTag}
+            onChange={(e) => setAmazonTag(e.target.value)}
+          />
+          <div className="flex items-center space-x-2">
+            <Checkbox
+              id="retrofit"
+              checked={retrofitExisting}
+              onCheckedChange={(checked) => setRetrofitExisting(checked as boolean)}
+            />
+            <Label htmlFor="retrofit" className="text-sm font-normal cursor-pointer">
+              Retrofit existing Amazon links with new tag
+            </Label>
+          </div>
+          <Button onClick={handleSaveAmazonTag} disabled={isLoading}>
+            {isLoading ? 'Saving...' : 'Save Amazon Tag'}
+          </Button>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>Domain Allow/Deny List</CardTitle>

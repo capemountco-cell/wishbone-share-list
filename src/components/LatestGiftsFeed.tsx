@@ -9,6 +9,7 @@ interface LatestGift {
   image_url?: string;
   merchant?: string;
   product_url: string;
+  affiliate_url?: string;
   has_image: boolean;
   added_at: string;
 }
@@ -106,6 +107,7 @@ export const LatestGiftsFeed = () => {
             imageUrl={gift.image_url}
             merchant={gift.merchant}
             productUrl={gift.product_url}
+            affiliateUrl={gift.affiliate_url}
             hasImage={gift.has_image}
           />
         ))}

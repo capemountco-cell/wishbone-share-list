@@ -14,13 +14,41 @@ export type Database = {
   }
   public: {
     Tables: {
+      app_config: {
+        Row: {
+          created_at: string | null
+          id: string
+          key: string
+          updated_at: string | null
+          value: string
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          key: string
+          updated_at?: string | null
+          value: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          key?: string
+          updated_at?: string | null
+          value?: string
+        }
+        Relationships: []
+      }
       items: {
         Row: {
+          affiliate_url: string | null
           brand: string | null
+          canonical_url: string | null
           created_at: string
           id: string
           image_url: string | null
           list_id: string
+          merchant: string | null
+          original_url: string | null
           price: number | null
           status: string | null
           title: string | null
@@ -28,11 +56,15 @@ export type Database = {
           url: string
         }
         Insert: {
+          affiliate_url?: string | null
           brand?: string | null
+          canonical_url?: string | null
           created_at?: string
           id?: string
           image_url?: string | null
           list_id: string
+          merchant?: string | null
+          original_url?: string | null
           price?: number | null
           status?: string | null
           title?: string | null
@@ -40,11 +72,15 @@ export type Database = {
           url: string
         }
         Update: {
+          affiliate_url?: string | null
           brand?: string | null
+          canonical_url?: string | null
           created_at?: string
           id?: string
           image_url?: string | null
           list_id?: string
+          merchant?: string | null
+          original_url?: string | null
           price?: number | null
           status?: string | null
           title?: string | null
@@ -64,6 +100,7 @@ export type Database = {
       latest_gifts: {
         Row: {
           added_at: string
+          affiliate_url: string | null
           has_image: boolean | null
           id: string
           image_url: string | null
@@ -75,6 +112,7 @@ export type Database = {
         }
         Insert: {
           added_at?: string
+          affiliate_url?: string | null
           has_image?: boolean | null
           id?: string
           image_url?: string | null
@@ -86,6 +124,7 @@ export type Database = {
         }
         Update: {
           added_at?: string
+          affiliate_url?: string | null
           has_image?: boolean | null
           id?: string
           image_url?: string | null

@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button';
 interface ProductCardProps {
   id: string;
   url: string;
+  affiliateUrl?: string;
+  merchant?: string;
   title?: string;
   brand?: string;
   price?: number;
@@ -15,6 +17,8 @@ interface ProductCardProps {
 export const ProductCard = ({
   id,
   url,
+  affiliateUrl,
+  merchant,
   title = 'Untitled Product',
   brand = 'Unknown',
   price,
@@ -23,7 +27,9 @@ export const ProductCard = ({
   onDelete,
 }: ProductCardProps) => {
   const openProductUrl = () => {
-    if (url) window.open(url, '_blank');
+    // Use affiliate URL if available (for Amazon), otherwise use regular URL
+    const urlToOpen = affiliateUrl || url;
+    if (urlToOpen) window.open(urlToOpen, '_blank');
   };
 
   // Clean brand name - remove "from " and title case
