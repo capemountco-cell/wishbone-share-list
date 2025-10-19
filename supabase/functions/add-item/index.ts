@@ -40,16 +40,88 @@ function normalizeUrl(url: string): string {
   }
 }
 
-// Parse product data from URL using simple fetch
-async function parseProduct(url: string): Promise<{
+// Parse using SerpAPI (primary method)
+async function parseWithSerpAPI(url: string, apiKey: string): Promise<{
   title?: string;
   brand?: string;
   price?: number;
   imageUrl?: string;
 }> {
   try {
+    console.log('Attempting SerpAPI parse for:', url);
+    
+    const serpUrl = new URL('https://serpapi.com/search');
+    serpUrl.searchParams.set('engine', 'google_product');
+    serpUrl.searchParams.set('url', url);
+    serpUrl.searchParams.set('api_key', apiKey);
+    
+    const response = await fetch(serpUrl.toString(), {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    
+    if (!response.ok) {
+      console.error('SerpAPI request failed:', response.status, response.statusText);
+      return {};
+    }
+    
+    const data = await response.json();
+    console.log('SerpAPI response received');
+    
+    // Extract product data from SerpAPI response
+    const result: any = {};
+    
+    if (data.product_results) {
+      const product = data.product_results;
+      result.title = product.title;
+      result.brand = product.brand;
+      
+      if (product.price) {
+        // Handle price string like "$19.99" or "19.99"
+        const priceStr = product.price.toString().replace(/[^0-9.]/g, '');
+        result.price = parseFloat(priceStr);
+      }
+      
+      result.imageUrl = product.image || product.thumbnail;
+    } else if (data.shopping_results?.[0]) {
+      const product = data.shopping_results[0];
+      result.title = product.title;
+      result.brand = product.source;
+      
+      if (product.price) {
+        const priceStr = product.price.toString().replace(/[^0-9.]/g, '');
+        result.price = parseFloat(priceStr);
+      }
+      
+      result.imageUrl = product.thumbnail;
+    }
+    
+    console.log('SerpAPI parsed:', { 
+      hasTitle: !!result.title, 
+      hasBrand: !!result.brand, 
+      hasPrice: !!result.price, 
+      hasImage: !!result.imageUrl 
+    });
+    
+    return result;
+  } catch (error) {
+    console.error('SerpAPI parse error:', error);
+    return {};
+  }
+}
+
+// Fallback: Parse using basic HTML scraping
+async function parseWithHTMLScraping(url: string): Promise<{
+  title?: string;
+  brand?: string;
+  price?: number;
+  imageUrl?: string;
+}> {
+  try {
+    console.log('Attempting HTML scraping parse for:', url);
+    
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
     
     const response = await fetch(url, {
       signal: controller.signal,
@@ -61,13 +133,11 @@ async function parseProduct(url: string): Promise<{
     clearTimeout(timeoutId);
     
     if (!response.ok) {
-      console.log(`Failed to fetch: ${response.status}`);
+      console.log(`HTML fetch failed: ${response.status}`);
       return {};
     }
     
     const html = await response.text();
-    
-    // Extract data using basic patterns
     const result: any = {};
     
     // Title
@@ -75,7 +145,11 @@ async function parseProduct(url: string): Promise<{
                        html.match(/property="og:title"[^>]*content="([^"]+)"/i) ||
                        html.match(/name="title"[^>]*content="([^"]+)"/i);
     if (titleMatch) {
-      result.title = titleMatch[1].replace(/&[^;]+;/g, ' ').trim().slice(0, 200);
+      result.title = titleMatch[1]
+        .replace(/&[^;]+;/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 200);
     }
     
     // Image
@@ -86,13 +160,23 @@ async function parseProduct(url: string): Promise<{
     }
     
     // Price - look for common patterns
-    const priceMatch = html.match(/\$(\d+\.?\d{0,2})/);
-    if (priceMatch) {
-      result.price = parseFloat(priceMatch[1]);
+    const pricePatterns = [
+      /\$(\d+\.?\d{0,2})/,
+      /price[":>\s]+\$?(\d+\.?\d{0,2})/i,
+      /\"price\":\s*\"?\$?(\d+\.?\d{0,2})/i,
+    ];
+    
+    for (const pattern of pricePatterns) {
+      const match = html.match(pattern);
+      if (match) {
+        result.price = parseFloat(match[1]);
+        break;
+      }
     }
     
     // Brand
-    const brandMatch = html.match(/property="og:site_name"[^>]*content="([^"]+)"/i);
+    const brandMatch = html.match(/property="og:site_name"[^>]*content="([^"]+)"/i) ||
+                       html.match(/\"brand\"[":>\s]+\"([^"]+)\"/i);
     if (brandMatch) {
       result.brand = brandMatch[1];
     } else {
@@ -104,9 +188,16 @@ async function parseProduct(url: string): Promise<{
       } catch {}
     }
     
+    console.log('HTML scraping parsed:', { 
+      hasTitle: !!result.title, 
+      hasBrand: !!result.brand, 
+      hasPrice: !!result.price, 
+      hasImage: !!result.imageUrl 
+    });
+    
     return result;
   } catch (error) {
-    console.error('Parse error:', error);
+    console.error('HTML scraping error:', error);
     return {};
   }
 }
@@ -116,34 +207,66 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  const requestId = crypto.randomUUID().slice(0, 8);
+  console.log(`[${requestId}] New request received`);
+
   try {
     const { url, listId } = await req.json();
     
     if (!url || !listId) {
+      console.log(`[${requestId}] Missing required fields`);
       return new Response(
         JSON.stringify({ error: "URL and listId are required" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
+    console.log(`[${requestId}] Processing URL: ${url}`);
+    
     // Normalize URL
     const normalizedUrl = normalizeUrl(url);
+    console.log(`[${requestId}] Normalized URL: ${normalizedUrl}`);
     
     // Validate URL
     try {
       new URL(normalizedUrl);
     } catch {
+      console.log(`[${requestId}] Invalid URL format`);
       return new Response(
         JSON.stringify({ error: "That doesn't look like a product link." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // Parse product data
-    const productData = await parseProduct(normalizedUrl);
+    // Try parsing with SerpAPI first
+    const serpApiKey = Deno.env.get('SERPAPI_KEY');
+    let productData: any = {};
+    let adapterUsed = 'none';
+    
+    if (serpApiKey) {
+      console.log(`[${requestId}] Trying SerpAPI...`);
+      productData = await parseWithSerpAPI(normalizedUrl, serpApiKey);
+      if (productData.title || productData.imageUrl) {
+        adapterUsed = 'serpapi';
+        console.log(`[${requestId}] SerpAPI successful`);
+      }
+    } else {
+      console.log(`[${requestId}] SerpAPI key not configured`);
+    }
+    
+    // Fallback to HTML scraping if SerpAPI didn't get good data
+    if (!productData.title && !productData.imageUrl) {
+      console.log(`[${requestId}] Falling back to HTML scraping...`);
+      productData = await parseWithHTMLScraping(normalizedUrl);
+      if (productData.title || productData.imageUrl) {
+        adapterUsed = 'html-scraping';
+        console.log(`[${requestId}] HTML scraping successful`);
+      }
+    }
     
     // Determine if we have enough data
     const status = productData.title || productData.imageUrl ? 'full' : 'partial';
+    console.log(`[${requestId}] Parse status: ${status}, adapter: ${adapterUsed}`);
     
     // Create Supabase client
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
@@ -168,21 +291,31 @@ serve(async (req) => {
       .single();
 
     if (error) {
-      console.error('Database error:', error);
+      console.error(`[${requestId}] Database error:`, error);
       return new Response(
         JSON.stringify({ error: "Failed to save item" }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
+    console.log(`[${requestId}] Item saved successfully with ID: ${data.id}`);
+    
     return new Response(
-      JSON.stringify({ status, item: data }),
+      JSON.stringify({ 
+        status, 
+        item: data, 
+        adapterUsed, 
+        reqId: requestId 
+      }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
-    console.error('Error:', error);
+    console.error(`[${requestId}] Error:`, error);
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }),
+      JSON.stringify({ 
+        error: error instanceof Error ? error.message : "Unknown error",
+        reqId: requestId 
+      }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
