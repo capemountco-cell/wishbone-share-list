@@ -1,6 +1,4 @@
 import { useState } from 'react';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 
 interface InputBarProps {
   onAddItem: (url: string) => void;
@@ -23,23 +21,58 @@ export const InputBar = ({ onAddItem, isAdding }: InputBarProps) => {
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       <div className="max-w-[680px] mx-auto px-4 pb-4">
-        <div className="bg-background rounded-xl shadow-lg border border-border p-3 flex gap-2">
-          <Input
+        <div 
+          className="InputContainer flex gap-2"
+          style={{
+            border: '1px solid #E0E0E0',
+            borderRadius: '12px',
+            background: '#FAFAFA',
+            boxShadow: 'none',
+            padding: '12px',
+          }}
+        >
+          <input
             type="url"
             placeholder="Paste a link from any site"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && !isAdding && handlePaste()}
             disabled={isAdding}
-            className="flex-1 border-none bg-transparent focus-visible:ring-1 focus-visible:ring-primary rounded-xl"
+            className="InputProductURL"
+            style={{
+              border: 'none',
+              outline: 'none',
+              boxShadow: 'none',
+              background: 'transparent',
+              width: '100%',
+              padding: '0 2px',
+              fontSize: '16px',
+              color: '#333',
+            }}
+            onFocus={(e) => {
+              e.target.style.boxShadow = 'inset 0 0 0 1px #B97C88';
+            }}
+            onBlur={(e) => {
+              e.target.style.boxShadow = 'none';
+            }}
           />
-          <Button
+          <button
             onClick={handlePaste}
             disabled={!url.trim() || isAdding}
-            className="bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl px-6 font-semibold"
+            className="BtnAddProduct"
+            style={{
+              border: 'none',
+              background: '#B97B89',
+              color: '#FFFFFF',
+              fontWeight: '500',
+              borderRadius: '12px',
+              padding: '12px 18px',
+              cursor: !url.trim() || isAdding ? 'not-allowed' : 'pointer',
+              opacity: !url.trim() || isAdding ? 0.5 : 1,
+            }}
           >
             {isAdding ? 'Adding...' : 'Paste'}
-          </Button>
+          </button>
         </div>
       </div>
     </div>
