@@ -23,7 +23,7 @@ export const ModalEnterPin = ({ open, onClose, onSubmit, isLoading }: ModalEnter
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-md bg-card rounded-xl p-4 sm:p-5" showCloseButton={false}>
+      <DialogContent className="sm:max-w-md bg-card p-4 sm:p-5" style={{ borderRadius: '12px' }} showCloseButton={false}>
         <button
           id="ModalClose"
           onClick={onClose}
@@ -61,7 +61,8 @@ export const ModalEnterPin = ({ open, onClose, onSubmit, isLoading }: ModalEnter
             <Button
               onClick={onClose}
               variant="outline"
-              className="flex-1 rounded-xl h-12"
+              className="flex-1 h-12"
+              style={{ borderRadius: '12px' }}
               disabled={isLoading}
             >
               Back
@@ -69,10 +70,12 @@ export const ModalEnterPin = ({ open, onClose, onSubmit, isLoading }: ModalEnter
             <Button
               onClick={handleSubmit}
               disabled={pin.length !== 6 || isLoading}
-              className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl h-12 font-semibold"
+              className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground h-12 font-semibold"
+              style={{ borderRadius: '12px' }}
+              aria-label="Submit PIN"
             >
               <LogIn className="w-4 h-4 mr-2" />
-              {isLoading ? 'Loading...' : 'Access Wishlist'}
+              {isLoading ? 'Loading...' : 'Submit'}
             </Button>
           </div>
         </div>

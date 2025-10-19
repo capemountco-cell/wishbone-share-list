@@ -17,7 +17,7 @@ All colors MUST be HSL.
     --popover: 0 0% 100%;
     --popover-foreground: 0 0% 5.9%;
 
-    --primary: 348 29% 61%; /* #B97B89 accent */
+    --primary: 349 92% 14%; /* #470314 brand color */
     --primary-foreground: 0 0% 100%;
 
     --secondary: 0 0% 84.7%; /* #D8D8D8 pressed state */
@@ -26,7 +26,7 @@ All colors MUST be HSL.
     --muted: 0 0% 54.1%; /* #8A8A8A */
     --muted-foreground: 0 0% 54.1%;
 
-    --accent: 348 29% 61%;
+    --accent: 349 92% 14%;
     --accent-foreground: 0 0% 100%;
 
     --destructive: 0 84.2% 60.2%;
@@ -34,7 +34,7 @@ All colors MUST be HSL.
 
     --border: 0 0% 87.8%; /* #E0E0E0 */
     --input: 0 0% 98%; /* #FAFAFA */
-    --ring: 348 29% 61%;
+    --ring: 349 92% 14%;
 
     --radius: 1rem; /* 16px rounded corners */
   }
@@ -46,19 +46,19 @@ All colors MUST be HSL.
     --card-foreground: 0 0% 94.5%;
     --popover: 0 0% 10%;
     --popover-foreground: 0 0% 94.5%;
-    --primary: 348 29% 61%;
+    --primary: 349 92% 14%;
     --primary-foreground: 0 0% 100%;
     --secondary: 0 0% 20%;
     --secondary-foreground: 0 0% 94.5%;
     --muted: 0 0% 25%;
     --muted-foreground: 0 0% 54.1%;
-    --accent: 348 29% 61%;
+    --accent: 349 92% 14%;
     --accent-foreground: 0 0% 100%;
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 0 0% 100%;
     --border: 0 0% 20%;
     --input: 0 0% 15%;
-    --ring: 348 29% 61%;
+    --ring: 349 92% 14%;
   }
 }
 

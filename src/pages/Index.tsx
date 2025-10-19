@@ -110,7 +110,7 @@ const Index = () => {
       </div>
 
       {/* Latest Gift Ideas Feed */}
-      <div className="mt-40 md:mt-24 lg:mt-28">
+      <div className="mt-24 md:mt-16 lg:mt-20">
         <LatestGiftsFeed />
       </div>
 
