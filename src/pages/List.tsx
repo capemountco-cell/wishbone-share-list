@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ListHeader } from '@/components/ListHeader';
 import { TotalBar } from '@/components/TotalBar';
@@ -48,7 +48,7 @@ const List = () => {
         .single();
 
       if (listError || !listData) {
-        toast.error('List not found');
+        toast.error('List not found', { duration: 1000 });
         navigate('/');
         return;
       }
@@ -86,8 +86,8 @@ const List = () => {
     };
   }, [id, navigate]);
 
-  // Load items
-  const loadItems = async () => {
+  // Load items - defined before useEffect so it's in scope for real-time subscription
+  const loadItems = React.useCallback(async () => {
     if (!id) return;
 
     const { data, error } = await supabase
@@ -110,17 +110,18 @@ const List = () => {
       }));
       setItems(mappedItems);
     }
-  };
+  }, [id]);
 
   useEffect(() => {
     loadItems();
-  }, [id]);
+  }, [loadItems]);
 
   // Calculate total
   const total = items.reduce((sum, item) => sum + (item.price || 0), 0);
 
-  // Sort items
+  // Sort items - always show newest first, then by price within same time
   const sortedItems = [...items].sort((a, b) => {
+    // Sort by price only, items already come from DB sorted by created_at desc
     const priceA = a.price || 0;
     const priceB = b.price || 0;
     return sortOrder === 'high-to-low' ? priceB - priceA : priceA - priceB;
@@ -146,23 +147,23 @@ const List = () => {
 
       if (!response.ok) {
         if (response.status === 429) {
-          toast.error('Rate limits exceeded, please try again later.');
+          toast.error('Rate limits exceeded, please try again later.', { duration: 1000 });
         } else if (response.status === 402) {
-          toast.error('Payment required, please add funds to your workspace.');
+          toast.error('Payment required, please add funds to your workspace.', { duration: 1000 });
         } else {
-          toast.error(result.error || "Couldn't add right now. Try again.");
+          toast.error(result.error || "Couldn't add right now. Try again.", { duration: 1000 });
         }
         return;
       }
 
       if (result.status === 'partial') {
-        toast.info("Link saved; details may load shortly.");
+        toast.info("Link saved; details may load shortly.", { duration: 1000 });
       } else {
-        toast.success('Item added successfully!');
+        toast.success('Item added successfully!', { duration: 1000 });
       }
     } catch (error) {
       console.error('Error adding item:', error);
-      toast.error("Couldn't add right now. Try again.");
+      toast.error("Couldn't add right now. Try again.", { duration: 1000 });
     } finally {
       setIsAdding(false);
     }
@@ -176,9 +177,9 @@ const List = () => {
       .eq('id', itemId);
 
     if (error) {
-      toast.error('Failed to delete item');
+      toast.error('Failed to delete item', { duration: 1000 });
     } else {
-      toast.success('Item deleted');
+      toast.success('Item deleted', { duration: 1000 });
     }
   };
 

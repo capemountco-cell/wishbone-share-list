@@ -204,8 +204,35 @@ async function parseWithHTMLScraping(url: string): Promise<{
     const html = await response.text();
     const result: any = {};
     
-    // Title - multiple patterns
+    // Title - multiple patterns (site-specific first, then general)
+    const hostname = new URL(url).hostname.toLowerCase();
     const titlePatterns = [
+      // Depop specific
+      ...(hostname.includes('depop') ? [
+        /\"name\":\s*\"([^"]{10,200})\"/i,
+        /"title":"([^"]{10,200})"/i,
+      ] : []),
+      // Etsy specific
+      ...(hostname.includes('etsy') ? [
+        /"title":"([^"]{10,200})"/i,
+        /data-listing-title="([^"]+)"/i,
+      ] : []),
+      // Home Depot specific
+      ...(hostname.includes('homedepot') ? [
+        /\"name\":\s*\"([^"]{10,200})\"/i,
+        /<h1[^>]*class="[^"]*product[^"]*"[^>]*>([^<]+)<\/h1>/i,
+      ] : []),
+      // Nordstrom specific
+      ...(hostname.includes('nordstrom') ? [
+        /\"name\":\s*\"([^"]{10,200})\"/i,
+        /<h1[^>]*>([^<]+)<\/h1>/i,
+      ] : []),
+      // Ulta specific
+      ...(hostname.includes('ulta') ? [
+        /\"name\":\s*\"([^"]{10,200})\"/i,
+        /<h1[^>]*class="[^"]*ProductDetails__title[^"]*"[^>]*>([^<]+)<\/h1>/i,
+      ] : []),
+      // General patterns
       /property="og:title"[^>]*content="([^"]+)"/i,
       /name="twitter:title"[^>]*content="([^"]+)"/i,
       /<title[^>]*>([^<]+)<\/title>/i,
@@ -231,8 +258,32 @@ async function parseWithHTMLScraping(url: string): Promise<{
       }
     }
     
-    // Image - multiple patterns
+    // Image - multiple patterns (site-specific first)
     const imagePatterns = [
+      // Depop specific
+      ...(hostname.includes('depop') ? [
+        /"preview_image_url":"(https?:\/\/[^"]+)"/i,
+        /"picture":"(https?:\/\/[^"]+)"/i,
+      ] : []),
+      // Etsy specific
+      ...(hostname.includes('etsy') ? [
+        /"img_url":"(https?:\/\/[^"]+)"/i,
+        /data-image-url="([^"]+)"/i,
+      ] : []),
+      // Home Depot specific
+      ...(hostname.includes('homedepot') ? [
+        /"media":\{"image":"(https?:\/\/[^"]+)"/i,
+        /data-hd-image="([^"]+)"/i,
+      ] : []),
+      // Nordstrom specific
+      ...(hostname.includes('nordstrom') ? [
+        /"MediaGalleryImageUrl":"(https?:\/\/[^"]+)"/i,
+      ] : []),
+      // Ulta specific
+      ...(hostname.includes('ulta') ? [
+        /"largeImage":"(https?:\/\/[^"]+)"/i,
+      ] : []),
+      // General patterns
       /property="og:image"[^>]*content="([^"]+)"/i,
       /name="twitter:image"[^>]*content="([^"]+)"/i,
       /\"image\":\s*\"(https?:\/\/[^"]+)"/i,
@@ -252,8 +303,33 @@ async function parseWithHTMLScraping(url: string): Promise<{
       }
     }
     
-    // Price - enhanced patterns
+    // Price - enhanced patterns (site-specific first)
     const pricePatterns = [
+      // Depop specific
+      ...(hostname.includes('depop') ? [
+        /"price_amount":(\d+\.?\d{0,2})/i,
+        /"nationalPrice":"(\d+\.?\d{0,2})"/i,
+      ] : []),
+      // Etsy specific
+      ...(hostname.includes('etsy') ? [
+        /"price":(\d+\.?\d{0,2})/i,
+        /"value":(\d+\.?\d{0,2})/i,
+      ] : []),
+      // Home Depot specific
+      ...(hostname.includes('homedepot') ? [
+        /"price":"(\d+\.?\d{0,2})"/i,
+        /data-price="(\d+\.?\d{0,2})"/i,
+      ] : []),
+      // Nordstrom specific
+      ...(hostname.includes('nordstrom') ? [
+        /"currentPrice":"?(\d+\.?\d{0,2})"?/i,
+      ] : []),
+      // Ulta specific
+      ...(hostname.includes('ulta') ? [
+        /"price":"(\d+\.?\d{0,2})"/i,
+        /"salePrice":"(\d+\.?\d{0,2})"/i,
+      ] : []),
+      // General patterns
       /\"price\":\s*\"?\$?(\d+\.?\d{0,2})\b/i,
       /\"currentPrice\":\s*\"?\$?(\d+\.?\d{0,2})\b/i,
       /property="og:price:amount"[^>]*content="(\d+\.?\d{0,2})"/i,
