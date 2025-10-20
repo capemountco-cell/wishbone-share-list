@@ -36,6 +36,18 @@ export const LatestGiftsFeed = () => {
           setGifts(prev => [newGift, ...prev].slice(0, 20));
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'latest_gifts'
+        },
+        (payload) => {
+          const deletedId = payload.old.id;
+          setGifts(prev => prev.filter(g => g.id !== deletedId));
+        }
+      )
       .subscribe();
 
     return () => {
@@ -62,16 +74,21 @@ export const LatestGiftsFeed = () => {
 
   if (loading) {
     return (
-      <div className="w-full max-w-[680px] mx-auto px-4 mb-24">
-        <h2 className="text-2xl md:text-3xl font-bold text-center mb-8">
+      <div className="w-full px-3 mb-16">
+        <h2 className="text-xl font-bold text-center mb-6">
           Latest Gift Ideas
         </h2>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-[2%]">
           {[1, 2, 3, 4].map(i => (
             <div 
               key={i} 
-              className="bg-card rounded-2xl h-64 animate-pulse"
-              style={{ border: '1px solid hsl(var(--border))' }}
+              className="bg-card animate-pulse"
+              style={{ 
+                border: '1px solid hsl(var(--border))',
+                borderRadius: '12px',
+                width: '46%',
+                height: '280px'
+              }}
             />
           ))}
         </div>
@@ -81,11 +98,11 @@ export const LatestGiftsFeed = () => {
 
   if (gifts.length === 0) {
     return (
-      <div className="w-full max-w-[680px] mx-auto px-4 mb-24">
-        <h2 className="text-2xl md:text-3xl font-bold text-center mb-8">
+      <div className="w-full px-3 mb-16">
+        <h2 className="text-xl font-bold text-center mb-6">
           Latest Gift Ideas
         </h2>
-        <p className="text-center text-muted-foreground">
+        <p className="text-center text-muted-foreground text-sm">
           No gift ideas yet. Start adding products to see them here!
         </p>
       </div>
@@ -93,11 +110,11 @@ export const LatestGiftsFeed = () => {
   }
 
   return (
-    <div className="w-full max-w-[680px] mx-auto px-4 mb-24">
-      <h2 className="text-2xl md:text-3xl font-bold text-center mb-8">
+    <div className="w-full px-3 mb-16">
+      <h2 className="text-xl font-bold text-center mb-6">
         Latest Gift Ideas
       </h2>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-2 gap-[2%]">
         {gifts.map(gift => (
           <LatestGiftCard
             key={gift.id}

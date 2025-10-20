@@ -32,14 +32,23 @@ export const LatestGiftCard = ({
 
   return (
     <div 
-      className="bg-card rounded-2xl shadow-sm overflow-hidden transition-all hover:shadow-md"
+      className="bg-card shadow-sm overflow-hidden transition-all hover:shadow-md"
       style={{
         border: '1px solid hsl(var(--border))',
+        borderRadius: '12px',
+        width: '100%',
+        height: '280px',
+        display: 'flex',
+        flexDirection: 'column'
       }}
     >
       <div 
         onClick={openProductUrl}
-        className="cursor-pointer aspect-square bg-muted flex items-center justify-center overflow-hidden"
+        className="cursor-pointer bg-muted flex items-center justify-center overflow-hidden"
+        style={{
+          height: '60%',
+          flexShrink: 0
+        }}
       >
         {hasImage && imageUrl ? (
           <img 
@@ -54,31 +63,33 @@ export const LatestGiftCard = ({
         )}
       </div>
       
-      <div className="p-4">
-        <h3 
-          onClick={openProductUrl}
-          className="font-semibold text-base mb-1 cursor-pointer hover:text-primary transition-colors line-clamp-2"
-        >
-          {title || 'Untitled Product'}
-        </h3>
-        
-        {formattedPrice && (
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xl font-bold text-foreground">
-              {formattedPrice}
-            </p>
+      <div className="p-3 flex flex-col justify-between" style={{ height: '40%' }}>
+        <div className="flex-1">
+          <h3 
+            onClick={openProductUrl}
+            className="font-bold text-sm mb-1 cursor-pointer hover:text-primary transition-colors line-clamp-2"
+          >
+            {title || 'Untitled Product'}
+          </h3>
+          
+          <div className="flex items-center justify-between">
+            {formattedPrice && (
+              <p className="text-base font-semibold text-foreground">
+                {formattedPrice}
+              </p>
+            )}
             <button
               onClick={openProductUrl}
-              className="p-2 hover:bg-muted rounded-lg transition-colors"
+              className="p-1 hover:bg-muted rounded transition-colors"
               aria-label="Open product link"
             >
-              <ExternalLink size={18} className="text-muted-foreground" />
+              <ExternalLink size={16} className="text-muted-foreground" />
             </button>
           </div>
-        )}
+        </div>
         
         {merchant && (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-xs text-muted-foreground capitalize mt-1">
             {merchant}
           </p>
         )}

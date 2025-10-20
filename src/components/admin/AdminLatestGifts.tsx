@@ -77,10 +77,10 @@ export const AdminLatestGifts = () => {
       }
 
       setGifts(prev => prev.filter(g => g.id !== id));
-      toast.success('Gift deleted');
+      toast.success('Gift deleted', { duration: 1200 });
     } catch (error) {
       console.error('Error deleting gift:', error);
-      toast.error('Failed to delete gift');
+      toast.error('Failed to delete gift', { duration: 1200 });
     } finally {
       setIsDeleting(false);
     }
@@ -88,7 +88,7 @@ export const AdminLatestGifts = () => {
 
   const handleClearAll = async () => {
     if (clearConfirmation !== 'DELETE ALL') {
-      toast.error('Please type "DELETE ALL" to confirm');
+      toast.error('Please type "DELETE ALL" to confirm', { duration: 1200 });
       return;
     }
 
@@ -98,7 +98,7 @@ export const AdminLatestGifts = () => {
       const { data: { session } } = await supabase.auth.getSession();
       
       if (!session) {
-        toast.error('Not authenticated');
+        toast.error('Not authenticated', { duration: 1200 });
         return;
       }
 
@@ -116,12 +116,12 @@ export const AdminLatestGifts = () => {
       }
 
       setGifts([]);
-      toast.success('All gifts cleared');
+      toast.success('All gifts cleared', { duration: 1200 });
       setShowClearDialog(false);
       setClearConfirmation('');
     } catch (error) {
       console.error('Error clearing gifts:', error);
-      toast.error('Failed to clear all gifts');
+      toast.error('Failed to clear all gifts', { duration: 1200 });
     } finally {
       setIsDeleting(false);
     }
@@ -132,13 +132,21 @@ export const AdminLatestGifts = () => {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle>Latest Gifts ({gifts.length})</CardTitle>
-          <Button
-            variant="destructive"
-            onClick={() => setShowClearDialog(true)}
-            disabled={gifts.length === 0}
-          >
-            Delete ALL
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={fetchGifts}
+            >
+              Reload Feed
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => setShowClearDialog(true)}
+              disabled={gifts.length === 0}
+            >
+              Delete ALL
+            </Button>
+          </div>
         </CardHeader>
       <CardContent>
         <Table>

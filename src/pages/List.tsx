@@ -48,7 +48,7 @@ const List = () => {
         .single();
 
       if (listError || !listData) {
-        toast.error('List not found', { duration: 1000 });
+        toast.error('List not found', { duration: 1200 });
         navigate('/');
         return;
       }
@@ -147,23 +147,23 @@ const List = () => {
 
       if (!response.ok) {
         if (response.status === 429) {
-          toast.error('Rate limits exceeded, please try again later.', { duration: 1000 });
+          toast.error('Rate limits exceeded, please try again later.', { duration: 1200 });
         } else if (response.status === 402) {
-          toast.error('Payment required, please add funds to your workspace.', { duration: 1000 });
+          toast.error('Payment required, please add funds to your workspace.', { duration: 1200 });
         } else {
-          toast.error(result.error || "Couldn't add right now. Try again.", { duration: 1000 });
+          toast.error(result.error || "Couldn't add right now. Try again.", { duration: 1200 });
         }
         return;
       }
 
       if (result.status === 'partial') {
-        toast.info("Link saved; details may load shortly.", { duration: 1000 });
+        toast.info("Link saved; details may load shortly.", { duration: 1200 });
       } else {
-        toast.success('Item added successfully!', { duration: 1000 });
+        toast.success('Item added successfully!', { duration: 1200 });
       }
     } catch (error) {
       console.error('Error adding item:', error);
-      toast.error("Couldn't add right now. Try again.", { duration: 1000 });
+      toast.error("Couldn't add right now. Try again.", { duration: 1200 });
     } finally {
       setIsAdding(false);
     }
@@ -177,9 +177,9 @@ const List = () => {
       .eq('id', itemId);
 
     if (error) {
-      toast.error('Failed to delete item', { duration: 1000 });
+      toast.error('Failed to delete item', { duration: 1200 });
     } else {
-      toast.success('Item deleted', { duration: 1000 });
+      toast.success('Item deleted', { duration: 1200 });
     }
   };
 

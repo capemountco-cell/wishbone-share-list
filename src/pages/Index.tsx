@@ -77,30 +77,41 @@ const Index = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-background">
-      <div className="w-full max-w-2xl space-y-8 text-center">
+    <div className="min-h-screen flex flex-col items-center pt-8 pb-4 px-3 bg-background">
+      <div className="w-full max-w-2xl space-y-5 text-center">
         {/* Logo */}
         <HeroLogo />
 
-        {/* Tagline */}
-        <p className="text-base sm:text-lg text-foreground max-w-md mx-auto">
-          Create and share wishlists with ease. No login required, just a simple PIN.
-        </p>
+        {/* Tagline - Two separate lines */}
+        <div className="space-y-1">
+          <p className="text-base sm:text-lg text-foreground">
+            Create and share wishlists with ease.
+          </p>
+          <p className="text-base sm:text-lg text-foreground">
+            No login required, just a simple PIN.
+          </p>
+        </div>
 
         {/* Buttons */}
-        <div className="space-y-4 max-w-md mx-auto">
+        <div className="space-y-3 max-w-md mx-auto pt-1">
           <Button
             onClick={() => setShowCreateModal(true)}
-            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl h-14 text-base font-semibold"
+            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground h-14 text-base font-semibold"
+            style={{ borderRadius: '12px' }}
           >
             <Plus className="w-5 h-5 mr-2" />
-            Create A New Wishlist
+            + Create a Wishlist
           </Button>
 
           <Button
             onClick={() => setShowPinModal(true)}
             variant="outline"
-            className="w-full rounded-xl h-14 text-base font-semibold border-2"
+            className="w-full h-14 text-base font-semibold border-2 hover:bg-white transition-all duration-150"
+            style={{ 
+              borderRadius: '12px',
+              borderColor: '#666666',
+              color: '#666666'
+            }}
             aria-label="Open a wishlist"
           >
             Open a wishlist
@@ -110,7 +121,7 @@ const Index = () => {
       </div>
 
       {/* Latest Gift Ideas Feed */}
-      <div className="mt-24 md:mt-16 lg:mt-20">
+      <div className="mt-10 w-full">
         <LatestGiftsFeed />
       </div>
 

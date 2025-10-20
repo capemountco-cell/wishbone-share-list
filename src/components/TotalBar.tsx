@@ -20,9 +20,10 @@ export const TotalBar = ({ total, sortOrder, onSortChange }: TotalBarProps) => {
       <button
         onClick={toggleSort}
         aria-pressed={sortOrder === 'high-to-low'}
-        className="BtnSortPrice text-sm md:text-base font-medium px-4 py-2.5 rounded-2xl border border-border bg-background hover:bg-accent transition-all active:scale-98"
+        className="BtnSortPrice text-sm md:text-base font-medium px-4 py-2.5 border border-border bg-background hover:bg-accent transition-all active:scale-98"
+        style={{ borderRadius: '12px' }}
       >
-        {sortOrder === 'high-to-low' ? 'Price: High to Low' : 'Price: Low to High'}
+        {sortOrder === 'high-to-low' ? 'High to Low' : 'Low to High'}
       </button>
     </div>
   );
