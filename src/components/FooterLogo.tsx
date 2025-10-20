@@ -14,7 +14,7 @@ export const FooterLogo = ({ onClearSession }: { onClearSession: () => void }) =
       className="cursor-pointer mt-12 mb-12"
     >
       <img 
-        src="/wishbone07.svg" 
+        src="/wb74.svg" 
         alt="Wishbone" 
         className="h-28 md:h-32 w-auto mx-auto"
       />
