@@ -83,7 +83,7 @@ const Index = () => {
         <HeroLogo />
 
         {/* Tagline - Two separate lines */}
-        <div className="space-y-1">
+        <div className="space-y-1 mb-2">
           <p className="text-base sm:text-lg text-foreground">
             Create and share wishlists with ease.
           </p>

@@ -8,7 +8,7 @@ interface ListHeaderProps {
 
 export const ListHeader = ({ pin, onShare }: ListHeaderProps) => {
   return (
-    <header className="grid grid-cols-[1fr_auto] items-center gap-4 px-4 py-3">
+    <header className="grid grid-cols-[1fr_auto] items-center gap-4 px-4 py-2">
       {/* PIN Badge */}
       <div className="text-left">
         <span className="text-muted-foreground text-sm sm:text-base font-normal">PIN: </span>

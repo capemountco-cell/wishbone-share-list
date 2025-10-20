@@ -42,7 +42,7 @@ export const ProductCard = ({
   const formattedPrice = price ? `$${price.toFixed(2)}` : null;
 
   return (
-    <div className="bg-card rounded-lg shadow-sm overflow-hidden border border-border transition-all active:bg-secondary">
+    <div className="bg-card rounded-md shadow-sm overflow-hidden border border-border transition-all active:bg-secondary">
       {/* Delete Button */}
       <div className="relative">
         <Button
@@ -57,7 +57,7 @@ export const ProductCard = ({
         {/* Image */}
         <div 
           onClick={openProductUrl}
-          className="cursor-pointer aspect-[4/5] bg-input flex items-center justify-center overflow-hidden rounded-t-lg"
+          className="cursor-pointer aspect-[4/5] bg-input flex items-center justify-center overflow-hidden rounded-t-md"
         >
           {imageUrl ? (
             <img 

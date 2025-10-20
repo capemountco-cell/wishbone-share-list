@@ -32,11 +32,11 @@ export const LatestGiftCard = ({
 
   return (
     <div 
-      className="bg-card shadow-sm overflow-hidden transition-all hover:shadow-md rounded-lg border border-border flex flex-col h-[280px]"
+      className="bg-card shadow-sm overflow-hidden transition-all hover:shadow-md rounded-md border border-border flex flex-col h-[280px]"
     >
       <div 
         onClick={openProductUrl}
-        className="cursor-pointer bg-muted flex items-center justify-center overflow-hidden h-[60%] flex-shrink-0 rounded-t-lg"
+        className="cursor-pointer bg-muted flex items-center justify-center overflow-hidden h-[60%] flex-shrink-0 rounded-t-md"
       >
         {hasImage && imageUrl ? (
           <img 
