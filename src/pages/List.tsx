@@ -223,20 +223,24 @@ const List = () => {
   return (
     <div className="min-h-screen bg-background pb-32">
       {/* Header */}
-      <ListHeader
-        pin={list?.pin || '------'}
-        onShare={() => setShowShareDialog(true)}
-      />
+      <div className="animate-fade-in">
+        <ListHeader
+          pin={list?.pin || '------'}
+          onShare={() => setShowShareDialog(true)}
+        />
+      </div>
 
       {/* Total Bar */}
-      <TotalBar
-        total={total}
-        sortOrder={sortOrder}
-        onSortChange={setSortOrder}
-      />
+      <div className="animate-fade-in" style={{ animationDelay: '100ms' }}>
+        <TotalBar
+          total={total}
+          sortOrder={sortOrder}
+          onSortChange={setSortOrder}
+        />
+      </div>
 
       {/* Product Grid */}
-      <div className="px-3 pb-24">
+      <div className="px-3 pb-24 animate-fade-in" style={{ animationDelay: '200ms' }}>
         {sortedItems.length === 0 ? (
           <div className="text-center py-16 text-muted-foreground">
             <p className="text-lg">No items yet</p>

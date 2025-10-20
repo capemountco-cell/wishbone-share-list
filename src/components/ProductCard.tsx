@@ -42,7 +42,7 @@ export const ProductCard = ({
   const formattedPrice = price ? `$${price.toFixed(2)}` : null;
 
   return (
-    <div className="bg-card rounded-md shadow-sm overflow-hidden border border-border transition-all active:bg-secondary">
+    <div className="bg-card rounded-md shadow-sm overflow-hidden border border-border transition-all active:bg-secondary animate-fade-in">
       {/* Delete Button */}
       <div className="relative">
         <Button

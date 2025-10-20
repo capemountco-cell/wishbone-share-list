@@ -32,7 +32,7 @@ export const LatestGiftCard = ({
 
   return (
     <div 
-      className="bg-card shadow-sm overflow-hidden transition-all hover:shadow-md rounded-md border border-border flex flex-col h-[280px]"
+      className="bg-card shadow-sm overflow-hidden transition-all hover:shadow-md rounded-md border border-border flex flex-col h-[280px] animate-fade-in"
     >
       <div 
         onClick={openProductUrl}

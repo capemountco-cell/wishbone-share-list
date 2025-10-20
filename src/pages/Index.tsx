@@ -80,10 +80,12 @@ const Index = () => {
     <div className="min-h-screen flex flex-col items-center pt-3 md:pt-5 pb-4 px-3 bg-background">
       <div className="w-full max-w-2xl space-y-3 text-center">
         {/* Logo */}
-        <HeroLogo />
+        <div className="animate-fade-in">
+          <HeroLogo />
+        </div>
 
         {/* Tagline - Two separate lines */}
-        <div className="space-y-1 mb-2">
+        <div className="space-y-1 mb-2 animate-fade-in" style={{ animationDelay: '100ms' }}>
           <p className="text-base sm:text-lg text-foreground">
             Create and share wishlists with ease.
           </p>
@@ -93,7 +95,7 @@ const Index = () => {
         </div>
 
         {/* Buttons */}
-        <div className="space-y-3 max-w-md mx-auto">
+        <div className="space-y-3 max-w-md mx-auto animate-fade-in" style={{ animationDelay: '200ms' }}>
           <Button
             onClick={() => setShowCreateModal(true)}
             className="w-full bg-primary hover:bg-primary/90 text-primary-foreground h-14 text-base font-semibold"
@@ -121,7 +123,7 @@ const Index = () => {
       </div>
 
       {/* Latest Gift Ideas Feed */}
-      <div className="mt-5 w-full">
+      <div className="mt-5 w-full animate-fade-in" style={{ animationDelay: '300ms' }}>
         <LatestGiftsFeed />
       </div>
 
