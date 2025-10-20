@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -12,21 +13,32 @@ export const AdminSettings = () => {
   const [reparseUrl, setReparseUrl] = useState('');
   const [amazonTag, setAmazonTag] = useState('');
   const [retrofitExisting, setRetrofitExisting] = useState(false);
+  const [showLatestGifts, setShowLatestGifts] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    fetchAmazonTag();
+    fetchSettings();
   }, []);
 
-  const fetchAmazonTag = async () => {
-    const { data } = await supabase
+  const fetchSettings = async () => {
+    const { data: tagData } = await supabase
       .from('app_config')
       .select('value')
       .eq('key', 'amazon_associate_tag')
       .maybeSingle();
     
-    if (data) {
-      setAmazonTag(data.value);
+    if (tagData) {
+      setAmazonTag(tagData.value);
+    }
+
+    const { data: feedData } = await supabase
+      .from('app_config')
+      .select('value')
+      .eq('key', 'show_latest_gifts_feed')
+      .maybeSingle();
+    
+    if (feedData) {
+      setShowLatestGifts(feedData.value === 'true');
     }
   };
 
@@ -119,8 +131,62 @@ export const AdminSettings = () => {
     toast.info('Reparse functionality coming soon');
   };
 
+  const handleToggleFeed = async (enabled: boolean) => {
+    setShowLatestGifts(enabled);
+    
+    try {
+      const { data: existing } = await supabase
+        .from('app_config')
+        .select('id')
+        .eq('key', 'show_latest_gifts_feed')
+        .maybeSingle();
+
+      if (existing) {
+        await supabase
+          .from('app_config')
+          .update({ value: enabled.toString() })
+          .eq('key', 'show_latest_gifts_feed');
+      } else {
+        await supabase
+          .from('app_config')
+          .insert({ key: 'show_latest_gifts_feed', value: enabled.toString() });
+      }
+      
+      toast.success(`Latest Gifts feed ${enabled ? 'enabled' : 'disabled'}`);
+    } catch (error) {
+      console.error('Error updating feed setting:', error);
+      toast.error('Failed to update setting');
+    }
+  };
+
   return (
     <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Feed Visibility</CardTitle>
+          <CardDescription>
+            Control whether the Latest Gifts feed appears on the homepage
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="feed-toggle" className="text-sm font-medium">
+              Show Latest Gifts Feed
+            </Label>
+            <Switch
+              id="feed-toggle"
+              checked={showLatestGifts}
+              onCheckedChange={handleToggleFeed}
+            />
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {showLatestGifts 
+              ? 'The feed is currently visible on the homepage' 
+              : 'The feed is currently hidden from the homepage'}
+          </p>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>Amazon Associate Tag</CardTitle>

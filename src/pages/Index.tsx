@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { HeroLogo } from '@/components/HeroLogo';
 import { ModalCreateList } from '@/components/ModalCreateList';
@@ -15,6 +15,23 @@ const Index = () => {
   const [showPinModal, setShowPinModal] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [showFeed, setShowFeed] = useState(true);
+
+  useEffect(() => {
+    checkFeedVisibility();
+  }, []);
+
+  const checkFeedVisibility = async () => {
+    const { data } = await supabase
+      .from('app_config')
+      .select('value')
+      .eq('key', 'show_latest_gifts_feed')
+      .maybeSingle();
+    
+    if (data) {
+      setShowFeed(data.value === 'true');
+    }
+  };
 
   const generatePin = (): string => {
     return Math.floor(100000 + Math.random() * 900000).toString();
@@ -123,9 +140,11 @@ const Index = () => {
       </div>
 
       {/* Latest Gift Ideas Feed */}
-      <div className="mt-5 w-full animate-fade-in" style={{ animationDelay: '300ms' }}>
-        <LatestGiftsFeed />
-      </div>
+      {showFeed && (
+        <div className="mt-5 w-full animate-fade-in" style={{ animationDelay: '300ms' }}>
+          <LatestGiftsFeed />
+        </div>
+      )}
 
       {/* Modals */}
       <ModalCreateList

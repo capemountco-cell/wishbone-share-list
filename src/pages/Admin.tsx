@@ -10,6 +10,7 @@ import { AdminOverview } from '@/components/admin/AdminOverview';
 import { AdminWishlists } from '@/components/admin/AdminWishlists';
 import { AdminLatestGifts } from '@/components/admin/AdminLatestGifts';
 import { AdminSettings } from '@/components/admin/AdminSettings';
+import { AdminAnalytics } from '@/components/admin/AdminAnalytics';
 
 export default function Admin() {
   const navigate = useNavigate();
@@ -53,8 +54,8 @@ export default function Admin() {
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    // For demo purposes - in production, verify against edge function
-    if (password === 'admin123') {
+    // Admin password check
+    if (password === 'Evol987') {
       const { data: { user } } = await supabase.auth.getUser();
       
       if (!user) {
@@ -153,8 +154,9 @@ export default function Admin() {
         </div>
 
         <Tabs defaultValue="overview" className="space-y-4">
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="grid w-full grid-cols-5">
             <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="analytics">Analytics</TabsTrigger>
             <TabsTrigger value="wishlists">Wishlists</TabsTrigger>
             <TabsTrigger value="gifts">Latest Gifts</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
@@ -162,6 +164,10 @@ export default function Admin() {
 
           <TabsContent value="overview">
             <AdminOverview />
+          </TabsContent>
+
+          <TabsContent value="analytics">
+            <AdminAnalytics />
           </TabsContent>
 
           <TabsContent value="wishlists">

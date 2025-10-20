@@ -160,6 +160,32 @@ export type Database = {
         }
         Relationships: []
       }
+      shares: {
+        Row: {
+          id: string
+          list_id: string | null
+          shared_at: string
+        }
+        Insert: {
+          id?: string
+          list_id?: string | null
+          shared_at?: string
+        }
+        Update: {
+          id?: string
+          list_id?: string | null
+          shared_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shares_list_id_fkey"
+            columns: ["list_id"]
+            isOneToOne: false
+            referencedRelation: "lists"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           created_at: string | null
@@ -183,7 +209,20 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      analytics_shares: {
+        Row: {
+          count: number | null
+          date: string | null
+        }
+        Relationships: []
+      }
+      analytics_wishlists_created: {
+        Row: {
+          count: number | null
+          date: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       has_role: {
