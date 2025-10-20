@@ -207,37 +207,81 @@ async function parseWithHTMLScraping(url: string): Promise<{
     // Title - multiple patterns (site-specific first, then general)
     const hostname = new URL(url).hostname.toLowerCase();
     const titlePatterns = [
-      // Depop specific
-      ...(hostname.includes('depop') ? [
-        /\"name\":\s*\"([^"]{10,200})\"/i,
-        /"title":"([^"]{10,200})"/i,
-      ] : []),
-      // Etsy specific
-      ...(hostname.includes('etsy') ? [
-        /"title":"([^"]{10,200})"/i,
-        /data-listing-title="([^"]+)"/i,
-      ] : []),
-      // Home Depot specific
-      ...(hostname.includes('homedepot') ? [
-        /\"name\":\s*\"([^"]{10,200})\"/i,
-        /<h1[^>]*class="[^"]*product[^"]*"[^>]*>([^<]+)<\/h1>/i,
-      ] : []),
-      // Nordstrom specific
-      ...(hostname.includes('nordstrom') ? [
-        /\"name\":\s*\"([^"]{10,200})\"/i,
-        /<h1[^>]*>([^<]+)<\/h1>/i,
-      ] : []),
-      // Ulta specific
-      ...(hostname.includes('ulta') ? [
-        /\"name\":\s*\"([^"]{10,200})\"/i,
-        /<h1[^>]*class="[^"]*ProductDetails__title[^"]*"[^>]*>([^<]+)<\/h1>/i,
-      ] : []),
+      // Depop, Etsy, Home Depot, Nordstrom, Ulta
+      ...(hostname.includes('depop') ? [/"name":\s*"([^"]{10,200})"/i, /"title":"([^"]{10,200})"/i] : []),
+      ...(hostname.includes('etsy') ? [/"title":"([^"]{10,200})"/i, /data-listing-title="([^"]+)"/i] : []),
+      ...(hostname.includes('homedepot') ? [/"name":\s*"([^"]{10,200})"/i, /<h1[^>]*class="[^"]*product[^"]*"[^>]*>([^<]+)<\/h1>/i] : []),
+      ...(hostname.includes('nordstrom') ? [/"name":\s*"([^"]{10,200})"/i, /<h1[^>]*>([^<]+)<\/h1>/i] : []),
+      ...(hostname.includes('ulta') ? [/"name":\s*"([^"]{10,200})"/i, /<h1[^>]*class="[^"]*ProductDetails__title[^"]*"[^>]*>([^<]+)<\/h1>/i] : []),
+      // Major retailers
+      ...(hostname.includes('walgreens') ? [/"name":\s*"([^"]{10,200})"/i, /<h1[^>]*>([^<]+)<\/h1>/i] : []),
+      ...(hostname.includes('wayfair') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('nike') ? [/"title":"([^"]{10,200})"/i, /"name":"([^"]+)"/i] : []),
+      ...(hostname.includes('lowes') ? [/"name":"([^"]{10,200})"/i, /data-title="([^"]+)"/i] : []),
+      ...(hostname.includes('sephora') ? [/"displayName":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('oldnavy') || hostname.includes('gap') || hostname.includes('bananarepublic') ? [/"name":"([^"]{10,200})"/i] : []),
+      ...(hostname.includes('macys') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('bedbathandbeyond') ? [/"name":"([^"]{10,200})"/i] : []),
+      ...(hostname.includes('quince') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
+      ...(hostname.includes('lululemon') ? [/"name":"([^"]{10,200})"/i, /"pdpName":"([^"]+)"/i] : []),
+      ...(hostname.includes('victoriassecret') ? [/"name":"([^"]{10,200})"/i, /"productDisplayName":"([^"]+)"/i] : []),
+      ...(hostname.includes('chewy') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('adidas') ? [/"name":"([^"]{10,200})"/i, /"displayName":"([^"]+)"/i] : []),
+      ...(hostname.includes('dickssportinggoods') || hostname.includes('dsg') ? [/"name":"([^"]{10,200})"/i] : []),
+      ...(hostname.includes('zara') ? [/"name":"([^"]{10,200})"/i, /"commercialName":"([^"]+)"/i] : []),
+      ...(hostname.includes('kohls') ? [/"name":"([^"]{10,200})"/i, /"productTitle":"([^"]+)"/i] : []),
+      ...(hostname.includes('hollister') || hostname.includes('abercrombie') ? [/"name":"([^"]{10,200})"/i] : []),
+      ...(hostname.includes('ikea') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('petsmart') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('ae.com') || hostname.includes('americaneagle') ? [/"name":"([^"]{10,200})"/i] : []),
+      ...(hostname.includes('aloyoga') ? [/"title":"([^"]{10,200})"/i, /"name":"([^"]+)"/i] : []),
+      ...(hostname.includes('michaels') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('hm.com') ? [/"title":"([^"]{10,200})"/i, /"name":"([^"]+)"/i] : []),
+      ...(hostname.includes('uniqlo') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('acehardware') ? [/"name":"([^"]{10,200})"/i] : []),
+      ...(hostname.includes('aeropostale') ? [/"name":"([^"]{10,200})"/i] : []),
+      ...(hostname.includes('hobbylobby') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('ralphlauren') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('tjmaxx') || hostname.includes('tjx') ? [/"name":"([^"]{10,200})"/i] : []),
+      ...(hostname.includes('savana') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
+      ...(hostname.includes('dsw') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('shopcider') || hostname.includes('cider') ? [/"title":"([^"]{10,200})"/i, /"name":"([^"]+)"/i] : []),
+      ...(hostname.includes('fabletics') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('pacsun') ? [/"name":"([^"]{10,200})"/i, /"productDisplayName":"([^"]+)"/i] : []),
+      ...(hostname.includes('jcpenney') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('skims') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
+      ...(hostname.includes('wholefoodsmarket') || hostname.includes('wholefoods') ? [/"name":"([^"]{10,200})"/i] : []),
+      ...(hostname.includes('garageclothing') || hostname.includes('garage') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
+      ...(hostname.includes('jdsports') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('levi') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('zennioptical') || hostname.includes('zenni') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
+      ...(hostname.includes('carters') || hostname.includes('oshkosh') ? [/"name":"([^"]{10,200})"/i] : []),
+      ...(hostname.includes('gymshark') ? [/"title":"([^"]{10,200})"/i, /"name":"([^"]+)"/i] : []),
+      ...(hostname.includes('princesspolly') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
+      ...(hostname.includes('bootbarn') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('truereligion') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
+      ...(hostname.includes('pura') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
+      ...(hostname.includes('pandora') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('boohoo') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('asos') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('anthropologie') ? [/"name":"([^"]{10,200})"/i, /"displayName":"([^"]+)"/i] : []),
+      ...(hostname.includes('brandymelville') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
+      ...(hostname.includes('thenorthface') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('crocs') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('urbanoutfitters') ? [/"name":"([^"]{10,200})"/i, /"displayName":"([^"]+)"/i] : []),
+      ...(hostname.includes('windsorstore') || hostname.includes('windsor') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
+      ...(hostname.includes('on-running') || hostname.includes('on.com') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
+      ...(hostname.includes('potterybarn') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('revolve') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('puma') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('hottopic') ? [/"name":"([^"]{10,200})"/i, /"productName":"([^"]+)"/i] : []),
+      ...(hostname.includes('bloomchic') ? [/"name":"([^"]{10,200})"/i, /"title":"([^"]+)"/i] : []),
       // General patterns
       /property="og:title"[^>]*content="([^"]+)"/i,
       /name="twitter:title"[^>]*content="([^"]+)"/i,
       /<title[^>]*>([^<]+)<\/title>/i,
-      /\"name\":\s*\"([^"]{10,200})\"/i,
-      /\"title\":\s*\"([^"]{10,200})\"/i,
+      /"name":\s*"([^"]{10,200})"/i,
+      /"title":\s*"([^"]{10,200})"/i,
     ];
     
     for (const pattern of titlePatterns) {
@@ -260,34 +304,28 @@ async function parseWithHTMLScraping(url: string): Promise<{
     
     // Image - multiple patterns (site-specific first)
     const imagePatterns = [
-      // Depop specific
-      ...(hostname.includes('depop') ? [
-        /"preview_image_url":"(https?:\/\/[^"]+)"/i,
-        /"picture":"(https?:\/\/[^"]+)"/i,
-      ] : []),
-      // Etsy specific
-      ...(hostname.includes('etsy') ? [
-        /"img_url":"(https?:\/\/[^"]+)"/i,
-        /data-image-url="([^"]+)"/i,
-      ] : []),
-      // Home Depot specific
-      ...(hostname.includes('homedepot') ? [
-        /"media":\{"image":"(https?:\/\/[^"]+)"/i,
-        /data-hd-image="([^"]+)"/i,
-      ] : []),
-      // Nordstrom specific
-      ...(hostname.includes('nordstrom') ? [
-        /"MediaGalleryImageUrl":"(https?:\/\/[^"]+)"/i,
-      ] : []),
-      // Ulta specific
-      ...(hostname.includes('ulta') ? [
-        /"largeImage":"(https?:\/\/[^"]+)"/i,
-      ] : []),
+      // Specific sites
+      ...(hostname.includes('depop') ? [/"preview_image_url":"(https?:\/\/[^"]+)"/i, /"picture":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('etsy') ? [/"img_url":"(https?:\/\/[^"]+)"/i, /data-image-url="([^"]+)"/i] : []),
+      ...(hostname.includes('homedepot') ? [/"media":\{"image":"(https?:\/\/[^"]+)"/i, /data-hd-image="([^"]+)"/i] : []),
+      ...(hostname.includes('nordstrom') ? [/"MediaGalleryImageUrl":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('ulta') ? [/"largeImage":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('wayfair') ? [/"imageUrl":"(https?:\/\/[^"]+)"/i, /"image":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('nike') ? [/"imageUrl":"(https?:\/\/[^"]+)"/i, /"squarishURL":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('sephora') ? [/"image":"(https?:\/\/[^"]+)"/i, /"imageUrl":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('lululemon') ? [/"images":\[{"mainCarousel":{"media":{"split":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('adidas') ? [/"image":"(https?:\/\/[^"]+)"/i, /"imageUrl":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('zara') ? [/"image":"(https?:\/\/[^"]+)"/i, /"xmedia":\[{"datatype":"image","path":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('ikea') ? [/"image":"(https?:\/\/[^"]+)"/i, /"imageUrl":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('hm.com') ? [/"image":"(https?:\/\/[^"]+)"/i, /"images":\["(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('uniqlo') ? [/"image":"(https?:\/\/[^"]+)"/i, /"mainImage":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('gymshark') ? [/"image":"(https?:\/\/[^"]+)"/i, /"src":"(https?:\/\/[^"]+)"/i] : []),
+      ...(hostname.includes('revolve') ? [/"image":"(https?:\/\/[^"]+)"/i, /"images":\["(https?:\/\/[^"]+)"/i] : []),
       // General patterns
       /property="og:image"[^>]*content="([^"]+)"/i,
       /name="twitter:image"[^>]*content="([^"]+)"/i,
-      /\"image\":\s*\"(https?:\/\/[^"]+)"/i,
-      /\"imageUrl\":\s*\"(https?:\/\/[^"]+)"/i,
+      /"image":\s*"(https?:\/\/[^"]+)"/i,
+      /"imageUrl":\s*"(https?:\/\/[^"]+)"/i,
       /<img[^>]*src="(https?:\/\/[^"]+)"[^>]*(?:data-|class="[^"]*product[^"]*)/i,
     ];
     
@@ -305,33 +343,27 @@ async function parseWithHTMLScraping(url: string): Promise<{
     
     // Price - enhanced patterns (site-specific first)
     const pricePatterns = [
-      // Depop specific
-      ...(hostname.includes('depop') ? [
-        /"price_amount":(\d+\.?\d{0,2})/i,
-        /"nationalPrice":"(\d+\.?\d{0,2})"/i,
-      ] : []),
-      // Etsy specific
-      ...(hostname.includes('etsy') ? [
-        /"price":(\d+\.?\d{0,2})/i,
-        /"value":(\d+\.?\d{0,2})/i,
-      ] : []),
-      // Home Depot specific
-      ...(hostname.includes('homedepot') ? [
-        /"price":"(\d+\.?\d{0,2})"/i,
-        /data-price="(\d+\.?\d{0,2})"/i,
-      ] : []),
-      // Nordstrom specific
-      ...(hostname.includes('nordstrom') ? [
-        /"currentPrice":"?(\d+\.?\d{0,2})"?/i,
-      ] : []),
-      // Ulta specific
-      ...(hostname.includes('ulta') ? [
-        /"price":"(\d+\.?\d{0,2})"/i,
-        /"salePrice":"(\d+\.?\d{0,2})"/i,
-      ] : []),
+      // Specific sites
+      ...(hostname.includes('depop') ? [/"price_amount":(\d+\.?\d{0,2})/i, /"nationalPrice":"(\d+\.?\d{0,2})"/i] : []),
+      ...(hostname.includes('etsy') ? [/"price":(\d+\.?\d{0,2})/i, /"value":(\d+\.?\d{0,2})/i] : []),
+      ...(hostname.includes('homedepot') ? [/"price":"(\d+\.?\d{0,2})"/i, /data-price="(\d+\.?\d{0,2})"/i] : []),
+      ...(hostname.includes('nordstrom') ? [/"currentPrice":"?(\d+\.?\d{0,2})"?/i] : []),
+      ...(hostname.includes('ulta') ? [/"price":"(\d+\.?\d{0,2})"/i, /"salePrice":"(\d+\.?\d{0,2})"/i] : []),
+      ...(hostname.includes('wayfair') ? [/"salePrice":(\d+\.?\d{0,2})/i, /"price":(\d+\.?\d{0,2})/i] : []),
+      ...(hostname.includes('nike') ? [/"currentPrice":"(\d+\.?\d{0,2})"/i, /"fullPrice":"(\d+\.?\d{0,2})"/i] : []),
+      ...(hostname.includes('sephora') ? [/"currentSku":\{"listPrice":"(\d+\.?\d{0,2})"/i, /"price":"(\d+\.?\d{0,2})"/i] : []),
+      ...(hostname.includes('lululemon') ? [/"price":"(\d+\.?\d{0,2})"/i, /"priceValue":(\d+\.?\d{0,2})/i] : []),
+      ...(hostname.includes('adidas') ? [/"price":"(\d+\.?\d{0,2})"/i, /"salePrice":"(\d+\.?\d{0,2})"/i] : []),
+      ...(hostname.includes('zara') ? [/"price":(\d+)/i, /"oldPrice":(\d+)/i] : []),
+      ...(hostname.includes('kohls') ? [/"salePrice":"(\d+\.?\d{0,2})"/i, /"regularPrice":"(\d+\.?\d{0,2})"/i] : []),
+      ...(hostname.includes('ikea') ? [/"price":"(\d+\.?\d{0,2})"/i, /"priceNumeral":(\d+\.?\d{0,2})/i] : []),
+      ...(hostname.includes('hm.com') ? [/"price":"(\d+\.?\d{0,2})"/i, /"value":"(\d+\.?\d{0,2})"/i] : []),
+      ...(hostname.includes('uniqlo') ? [/"price":"(\d+\.?\d{0,2})"/i, /"salePrice":"(\d+\.?\d{0,2})"/i] : []),
+      ...(hostname.includes('gymshark') ? [/"price":"(\d+\.?\d{0,2})"/i, /"amount":"(\d+\.?\d{0,2})"/i] : []),
+      ...(hostname.includes('revolve') ? [/"price":"(\d+\.?\d{0,2})"/i, /"salePrice":"(\d+\.?\d{0,2})"/i] : []),
       // General patterns
-      /\"price\":\s*\"?\$?(\d+\.?\d{0,2})\b/i,
-      /\"currentPrice\":\s*\"?\$?(\d+\.?\d{0,2})\b/i,
+      /"price":\s*"?\$?(\d+\.?\d{0,2})\b/i,
+      /"currentPrice":\s*"?\$?(\d+\.?\d{0,2})\b/i,
       /property="og:price:amount"[^>]*content="(\d+\.?\d{0,2})"/i,
       /content="price:amount:(\d+\.?\d{0,2})"/i,
       /<span[^>]*class="[^"]*price[^"]*"[^>]*>\$?(\d+\.?\d{0,2})</i,
