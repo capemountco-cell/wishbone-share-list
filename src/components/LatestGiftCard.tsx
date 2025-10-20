@@ -32,23 +32,11 @@ export const LatestGiftCard = ({
 
   return (
     <div 
-      className="bg-card shadow-sm overflow-hidden transition-all hover:shadow-md"
-      style={{
-        border: '1px solid hsl(var(--border))',
-        borderRadius: '12px',
-        width: '100%',
-        height: '280px',
-        display: 'flex',
-        flexDirection: 'column'
-      }}
+      className="bg-card shadow-sm overflow-hidden transition-all hover:shadow-md rounded-xl border border-border flex flex-col h-[280px]"
     >
       <div 
         onClick={openProductUrl}
-        className="cursor-pointer bg-muted flex items-center justify-center overflow-hidden"
-        style={{
-          height: '60%',
-          flexShrink: 0
-        }}
+        className="cursor-pointer bg-muted flex items-center justify-center overflow-hidden h-[60%] flex-shrink-0 rounded-t-xl"
       >
         {hasImage && imageUrl ? (
           <img 
@@ -63,7 +51,7 @@ export const LatestGiftCard = ({
         )}
       </div>
       
-      <div className="p-3 flex flex-col justify-between" style={{ height: '40%' }}>
+      <div className="p-2.5 flex flex-col justify-between h-[40%]">
         <div className="flex-1">
           <h3 
             onClick={openProductUrl}

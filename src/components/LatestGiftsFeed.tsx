@@ -75,20 +75,14 @@ export const LatestGiftsFeed = () => {
   if (loading) {
     return (
       <div className="w-full px-3 mb-16">
-        <h2 className="text-xl font-bold text-center mb-6">
+        <h2 className="text-base font-bold text-center mb-4">
           Latest Gift Ideas
         </h2>
-        <div className="grid grid-cols-2 gap-[2%]">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-3.5 pb-6">
           {[1, 2, 3, 4].map(i => (
             <div 
               key={i} 
-              className="bg-card animate-pulse"
-              style={{ 
-                border: '1px solid hsl(var(--border))',
-                borderRadius: '12px',
-                width: '46%',
-                height: '280px'
-              }}
+              className="bg-card animate-pulse rounded-xl border border-border h-[280px]"
             />
           ))}
         </div>
@@ -99,7 +93,7 @@ export const LatestGiftsFeed = () => {
   if (gifts.length === 0) {
     return (
       <div className="w-full px-3 mb-16">
-        <h2 className="text-xl font-bold text-center mb-6">
+        <h2 className="text-base font-bold text-center mb-4">
           Latest Gift Ideas
         </h2>
         <p className="text-center text-muted-foreground text-sm">
@@ -111,10 +105,10 @@ export const LatestGiftsFeed = () => {
 
   return (
     <div className="w-full px-3 mb-16">
-      <h2 className="text-xl font-bold text-center mb-6">
+      <h2 className="text-base font-bold text-center mb-4">
         Latest Gift Ideas
       </h2>
-      <div className="grid grid-cols-2 gap-[2%]">
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-3.5 pb-6">
         {gifts.map(gift => (
           <LatestGiftCard
             key={gift.id}

@@ -35,6 +35,7 @@ const List = () => {
   const [sortOrder, setSortOrder] = useState<'high-to-low' | 'low-to-high'>('high-to-low');
   const [showShareDialog, setShowShareDialog] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
+  const [optimisticItems, setOptimisticItems] = useState<string[]>([]); // Track temp IDs
 
   // Load list data
   useEffect(() => {
@@ -133,6 +134,17 @@ const List = () => {
     
     setIsAdding(true);
     
+    // Optimistic update
+    const tempId = `temp_${crypto.randomUUID()}`;
+    const tempItem: Item = {
+      id: tempId,
+      url,
+      title: 'Parsing...',
+      status: 'partial',
+    };
+    setItems(prev => [tempItem, ...prev]);
+    setOptimisticItems(prev => [...prev, tempId]);
+    
     try {
       const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/add-item`, {
         method: 'POST',
@@ -156,13 +168,22 @@ const List = () => {
         return;
       }
 
+      // Remove temp item
+      setOptimisticItems(prev => prev.filter(tid => tid !== tempId));
+      
       if (result.status === 'partial') {
         toast.info("Link saved; details may load shortly.", { duration: 1200 });
       } else {
         toast.success('Item added successfully!', { duration: 1200 });
       }
+      
+      // Force reload to get the actual item
+      await loadItems();
     } catch (error) {
       console.error('Error adding item:', error);
+      // Remove temp item on error
+      setItems(prev => prev.filter(item => item.id !== tempId));
+      setOptimisticItems(prev => prev.filter(tid => tid !== tempId));
       toast.error("Couldn't add right now. Try again.", { duration: 1200 });
     } finally {
       setIsAdding(false);
@@ -171,12 +192,20 @@ const List = () => {
 
   // Delete item
   const handleDeleteItem = async (itemId: string) => {
+    // Optimistic delete - remove from UI immediately
+    const deletedItem = items.find(item => item.id === itemId);
+    setItems(prev => prev.filter(item => item.id !== itemId));
+    
     const { error } = await supabase
       .from('items')
       .delete()
       .eq('id', itemId);
 
     if (error) {
+      // Restore item on error
+      if (deletedItem) {
+        setItems(prev => [deletedItem, ...prev]);
+      }
       toast.error('Failed to delete item', { duration: 1200 });
     } else {
       toast.success('Item deleted', { duration: 1200 });
@@ -207,14 +236,14 @@ const List = () => {
       />
 
       {/* Product Grid */}
-      <div className="px-4 pb-4">
+      <div className="px-3 pb-24">
         {sortedItems.length === 0 ? (
           <div className="text-center py-16 text-muted-foreground">
             <p className="text-lg">No items yet</p>
             <p className="text-sm mt-2">Paste a product link below to get started</p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 max-w-[680px] mx-auto">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-3.5 max-w-[680px] mx-auto">
             {sortedItems.map((item) => (
               <ProductCard
                 key={item.id}

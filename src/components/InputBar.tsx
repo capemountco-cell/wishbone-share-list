@@ -30,7 +30,6 @@ export const InputBar = ({ onAddItem, isAdding }: InputBarProps) => {
             border: isFocused ? '1px solid #7E2035' : '1px solid #D7D7D7',
             borderRadius: '12px',
             background: '#FFFFFF',
-            boxShadow: isFocused ? '0 0 0 4px rgba(126,32,53,0.12)' : 'none',
             padding: '8px',
             minHeight: '60px',
           }}

@@ -77,8 +77,8 @@ const Index = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center pt-8 pb-4 px-3 bg-background">
-      <div className="w-full max-w-2xl space-y-5 text-center">
+    <div className="min-h-screen flex flex-col items-center pt-3 md:pt-5 pb-4 px-3 bg-background">
+      <div className="w-full max-w-2xl space-y-3 text-center">
         {/* Logo */}
         <HeroLogo />
 
@@ -93,7 +93,7 @@ const Index = () => {
         </div>
 
         {/* Buttons */}
-        <div className="space-y-3 max-w-md mx-auto pt-1">
+        <div className="space-y-3 max-w-md mx-auto">
           <Button
             onClick={() => setShowCreateModal(true)}
             className="w-full bg-primary hover:bg-primary/90 text-primary-foreground h-14 text-base font-semibold"
@@ -121,7 +121,7 @@ const Index = () => {
       </div>
 
       {/* Latest Gift Ideas Feed */}
-      <div className="mt-10 w-full">
+      <div className="mt-5 w-full">
         <LatestGiftsFeed />
       </div>
 

@@ -9,7 +9,7 @@ export const HeroLogo = () => {
       className="cursor-pointer mb-8"
     >
       <img 
-        src="/wishbone07.svg" 
+        src="/wb74.svg" 
         alt="Wishbone" 
         className="h-40 md:h-45 w-auto mx-auto"
       />
