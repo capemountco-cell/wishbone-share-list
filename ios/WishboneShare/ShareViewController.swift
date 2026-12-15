@@ -9,6 +9,26 @@ import UniformTypeIdentifiers
 final class ShareViewController: UIViewController {
     private let model = ShareModel()
 
+    // Draw our own small card over the page instead of the system's full-height sheet.
+    override init(nibName: String?, bundle: Bundle?) {
+        super.init(nibName: nibName, bundle: bundle)
+        modalPresentationStyle = .overFullScreen
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        modalPresentationStyle = .overFullScreen
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // Where the system still shows a sheet, keep it short.
+        if let sheet = sheetPresentationController {
+            sheet.detents = [.custom { context in min(context.maximumDetentValue, 420) }]
+            sheet.prefersGrabberVisible = true
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
@@ -21,6 +41,7 @@ final class ShareViewController: UIViewController {
         }
 
         let host = UIHostingController(rootView: ShareView(model: model))
+        host.view.backgroundColor = .clear
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(host.view)
@@ -155,44 +176,71 @@ private extension Font {
 
 struct ShareView: View {
     @Bindable var model: ShareModel
+    @State private var shown = false
 
     var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(shown ? 0.25 : 0)
+                .ignoresSafeArea()
+                .onTapGesture { model.close() }
+                .accessibilityLabel("Close")
+                .accessibilityAddTraits(.isButton)
+
+            card
+                .offset(y: shown ? 0 : 500)
+        }
+        .tint(Palette.primary)
+        .preferredColorScheme(.light)
+        .onAppear {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { shown = true }
+        }
+    }
+
+    private var card: some View {
         VStack(spacing: 0) {
+            Capsule()
+                .fill(Palette.edge)
+                .frame(width: 40, height: 5)
+                .padding(.top, 8)
+                .accessibilityHidden(true)
             HStack {
                 Text(headerTitle)
-                    .font(.wb(.title2, .black))
+                    .font(.wb(.title3, .black))
                     .foregroundStyle(Palette.text)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                if model.phase == .choosing || model.phase == .loading {
-                    Button { model.close() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .heavy))
-                            .foregroundStyle(Palette.text)
-                            .frame(width: 36, height: 36)
-                            .background(Palette.border, in: Circle())
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Cancel")
+                Button { model.close() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .heavy))
+                        .foregroundStyle(Palette.text)
+                        .frame(width: 32, height: 32)
+                        .background(Palette.border, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Cancel")
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 8)
+            .padding(.leading, 20)
+            .padding(.trailing, 10)
+            .padding(.top, 2)
 
             content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.bottom, 8)
         }
-        .background(Palette.background.ignoresSafeArea())
-        .tint(Palette.primary)
-        .preferredColorScheme(.light)
+        .frame(maxWidth: 560)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
+                .fill(Palette.background)
+                .ignoresSafeArea(edges: .bottom)
+        )
+        .gesture(DragGesture().onEnded { if $0.translation.height > 80 { model.close() } })
     }
 
     private var headerTitle: String {
         switch model.phase {
         case .choosing, .loading, .noLinks: return "Save to Wishbone"
-        case .done, .copied: return ""
+        case .done: return "Saved"
+        case .copied: return "Copied"
         }
     }
 
@@ -201,87 +249,109 @@ struct ShareView: View {
         switch model.phase {
         case .loading:
             ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 120)
         case .noLinks:
-            message(icon: "link", tint: Palette.skyTint, ink: Palette.skyInk, title: "No link here",
-                    detail: "Share a product page from Safari or a shopping app to save it.")
+            VStack(spacing: 14) {
+                message(icon: "link", tint: Palette.skyTint, ink: Palette.skyInk, title: "No link here",
+                        detail: "Share a product page from Safari or a shopping app.")
+                Button("Close") { model.close() }
+                    .buttonStyle(ChunkyButton(white: true))
+            }
+            .padding(.horizontal, 20)
         case .choosing:
             chooser
         case .done(let title):
-            VStack(spacing: 16) {
-                Spacer(minLength: 0)
+            VStack(spacing: 14) {
                 message(icon: "checkmark", tint: Palette.mintTint, ink: Palette.mintInk, title: title,
-                        detail: "Wishbone fills in the name, price and photo when you open it.")
-                VStack(spacing: 12) {
-                    Button("Open Wishbone") { model.openWishbone() }
-                        .buttonStyle(ChunkyButton())
+                        detail: "Name, price and photo fill in when you open Wishbone.")
+                HStack(spacing: 10) {
                     Button("Done") { model.close() }
                         .buttonStyle(ChunkyButton(white: true))
+                    Button("Open Wishbone") { model.openWishbone() }
+                        .buttonStyle(ChunkyButton())
                 }
-                .padding(.horizontal, 20)
-                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 20)
         case .copied:
-            VStack(spacing: 16) {
+            VStack(spacing: 14) {
                 message(icon: "doc.on.clipboard", tint: Palette.skyTint, ink: Palette.skyInk, title: "Link copied",
                         detail: "Open Wishbone and tap Paste to add it.")
                 Button("Done") { model.close() }
                     .buttonStyle(ChunkyButton())
-                    .padding(.horizontal, 20)
             }
+            .padding(.horizontal, 20)
         }
     }
 
     private var chooser: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(model.rows.prefix(3)) { row in
-                        HStack(spacing: 12) {
-                            Image(systemName: "link")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(Palette.skyInk)
-                                .frame(width: 40, height: 40)
-                                .background(Palette.skyTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(WishLogic.titleFromURL(row.url) ?? row.detail)
-                                    .font(.wb(.subheadline, .heavy))
-                                    .foregroundStyle(Palette.text)
-                                    .lineLimit(2)
-                                Text(row.host)
-                                    .font(.wb(.footnote, .semibold))
-                                    .foregroundStyle(Palette.muted)
-                            }
-                        }
-                    }
-                    if model.urls.count > 3 {
-                        Text("+ \(model.urls.count - 3) more")
-                            .font(.wb(.footnote, .heavy))
-                            .foregroundStyle(Palette.muted)
-                    }
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(CardStyle())
-
-                if !model.lists.isEmpty {
-                    Text("Add it to")
-                        .font(.wb(.subheadline, .heavy))
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: model.urls.count > 1 ? "square.stack" : "link")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Palette.skyInk)
+                    .frame(width: 44, height: 44)
+                    .background(Palette.skyTint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(linkTitle)
+                        .font(.wb(.headline, .heavy))
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(2)
+                    Text(linkDetail)
+                        .font(.wb(.footnote, .semibold))
                         .foregroundStyle(Palette.muted)
-                        .padding(.top, 6)
-                    FlowChips(model: model)
+                        .lineLimit(1)
                 }
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 16)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+            .accessibilityElement(children: .combine)
+
+            if !model.lists.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(model.lists) { list in
+                            chip(list.name, isOn: model.selected == list.id) { model.selected = list.id }
+                        }
+                        chip("Choose in app", isOn: model.selected == nil) { model.selected = nil }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 2)
+                }
+            }
+
             Button(addTitle) { model.add() }
                 .buttonStyle(ChunkyButton())
                 .padding(.horizontal, 20)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
-                .background(Palette.background.ignoresSafeArea(edges: .bottom))
+                .padding(.top, 2)
         }
+    }
+
+    private var linkTitle: String {
+        guard let first = model.rows.first else { return "" }
+        if model.urls.count > 1 { return "\(model.urls.count) links" }
+        return WishLogic.titleFromURL(first.url) ?? first.detail
+    }
+
+    private var linkDetail: String {
+        var hosts: [String] = []
+        for row in model.rows where !hosts.contains(row.host) { hosts.append(row.host) }
+        return hosts.prefix(3).joined(separator: ", ")
+    }
+
+    private func chip(_ name: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(name)
+                .font(.wb(.subheadline, .heavy))
+                .lineLimit(1)
+                .foregroundStyle(isOn ? .white : Palette.text)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(Capsule().fill(isOn ? Palette.text : Color.white))
+                .overlay(Capsule().strokeBorder(isOn ? Palette.text : Palette.border, lineWidth: 2))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private var addTitle: String {
@@ -292,84 +362,25 @@ struct ShareView: View {
     }
 
     private func message(icon: String, tint: Color, ink: Color, title: String, detail: String) -> some View {
-        VStack(spacing: 12) {
+        HStack(spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 34, weight: .heavy, design: .rounded))
+                .font(.system(size: 22, weight: .heavy, design: .rounded))
                 .foregroundStyle(ink)
-                .frame(width: 80, height: 80)
-                .background(tint, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .frame(width: 52, height: 52)
+                .background(tint, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .accessibilityHidden(true)
-            Text(title)
-                .font(.wb(.title3, .black))
-                .foregroundStyle(Palette.text)
-                .multilineTextAlignment(.center)
-            Text(detail)
-                .font(.wb(.subheadline, .semibold))
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.center)
-        }
-        .padding(24)
-    }
-}
-
-/// List choices as wrapping pills, plus "Choose in Wishbone".
-private struct FlowChips: View {
-    @Bindable var model: ShareModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(model.lists) { list in
-                chip(list.name, detail: list.itemCount == 1 ? "1 gift" : "\(list.itemCount) gifts",
-                     isOn: model.selected == list.id) { model.selected = list.id }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.wb(.headline, .black))
+                    .foregroundStyle(Palette.text)
+                Text(detail)
+                    .font(.wb(.subheadline, .semibold))
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            chip("Choose in Wishbone", detail: "Pick a list or make a new one", isOn: model.selected == nil) {
-                model.selected = nil
-            }
+            Spacer(minLength: 0)
         }
-    }
-
-    private func chip(_ name: String, detail: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 14, weight: .black))
-                    .foregroundStyle(.white)
-                    .opacity(isOn ? 1 : 0)
-                    .frame(width: 26, height: 26)
-                    .background(Circle().fill(isOn ? Palette.primary : Color.white))
-                    .overlay(Circle().strokeBorder(isOn ? Palette.primaryEdge : Palette.edge, lineWidth: 2))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name)
-                        .font(.wb(.headline, .heavy))
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(1)
-                    Text(detail)
-                        .font(.wb(.footnote, .semibold))
-                        .foregroundStyle(Palette.muted)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 58)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .modifier(CardStyle(highlight: isOn))
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-}
-
-private struct CardStyle: ViewModifier {
-    var highlight = false
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        content
-            .background(shape.fill(Color.white))
-            .overlay(shape.strokeBorder(highlight ? Palette.primary : Palette.border, lineWidth: 2))
-            .background(shape.fill(highlight ? Palette.primaryEdge : Palette.edge).offset(y: 3))
-            .padding(.bottom, 3)
     }
 }
 
