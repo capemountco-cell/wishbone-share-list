@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum HomeTab: Hashable {
     case lists, friends
@@ -14,6 +15,7 @@ struct HomeView: View {
     @State private var showPin = false
     @State private var browser: IdentifiableURL?
     @State private var listToDelete: Wishlist?
+    @State private var pasted: PendingImport?
 
     private var myLists: [Wishlist] { store.sortedLists.filter(\.isOwnedHere) }
     private var friendLists: [Wishlist] { store.sortedLists.filter { !$0.isOwnedHere } }
@@ -48,6 +50,11 @@ struct HomeView: View {
                 tab = .lists
                 Haptics.success()
                 path.append(list.id)
+            }
+        }
+        .sheet(item: $pasted) { pending in
+            ChooseListSheet(count: pending.urls.count) { id in
+                addPasted(pending.urls, to: id)
             }
         }
         .sheet(isPresented: $showSettings) {
@@ -86,7 +93,12 @@ struct HomeView: View {
     private var listsTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                header(kicker: greeting, title: "Your wishlists")
+                header(title: "My Wishlists") {
+                    HeaderButton(systemImage: "doc.on.clipboard", label: "Add a copied link", tint: Theme.pinkTint, ink: Theme.primaryInk, edge: Color(hex: 0xE88AA3)) {
+                        pasteCopiedLinks()
+                    }
+                }
+                if !myLists.isEmpty { stats }
                 if myLists.isEmpty {
                     emptyState
                 } else {
@@ -103,7 +115,11 @@ struct HomeView: View {
     private var friendsTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                header(kicker: "Lists people shared with you", title: "Friends")
+                header(title: "Friends") {
+                    HeaderButton(systemImage: "number", label: "Open a friend's list with a PIN", tint: Theme.skyTint, ink: Theme.skyInk, edge: Color(hex: 0x9CC3EC)) {
+                        showPin = true
+                    }
+                }
                 cards(friendLists)
                 pinCard
             }
@@ -123,23 +139,82 @@ struct HomeView: View {
 
     // MARK: Header
 
-    private func header(kicker: String, title: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(kicker)
-                    .font(.wb(.subheadline, .bold))
-                    .foregroundStyle(Theme.muted)
-                Text(title)
-                    .font(.wb(.largeTitle, .black))
-                    .foregroundStyle(Theme.text)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            Spacer(minLength: 0)
+    /// Settings on the left, the title in the middle, one handy action on the right.
+    private func header(title: String, @ViewBuilder trailing: () -> some View) -> some View {
+        HStack(spacing: 8) {
             IconTileButton(systemImage: "gearshape", label: "Settings", size: 48) {
                 showSettings = true
             }
+            Text(title)
+                .font(.wb(.title, .black))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+            trailing()
         }
-        .padding(.top, 12)
+        .padding(.top, 8)
+    }
+
+    private var stats: some View {
+        let items = myLists.flatMap(\.items)
+        let total = WishLogic.totals(items).total
+        return HStack(spacing: 8) {
+            statTile("\(myLists.count)", myLists.count == 1 ? "List" : "Lists", Theme.text)
+            statTile("\(items.count)", items.count == 1 ? "Gift" : "Gifts", Theme.text)
+            statTile(WishLogic.formatTotal(total), "Total", Theme.primaryInk)
+        }
+    }
+
+    private func statTile(_ value: String, _ label: String, _ ink: Color) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.wb(.title3, .black))
+                .foregroundStyle(ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+            Text(label)
+                .font(.wb(.footnote, .heavy))
+                .foregroundStyle(Theme.muted)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 6)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.border, lineWidth: 2))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Adds whatever links are on the clipboard to a list the person picks.
+    private func pasteCopiedLinks() {
+        let pasteboard = UIPasteboard.general
+        let text = ([pasteboard.string] + (pasteboard.urls ?? []).map(\.absoluteString)).compactMap { $0 }.joined(separator: "\n")
+        let urls = WishLogic.extractURLs(from: text)
+        guard !urls.isEmpty else {
+            Haptics.warning()
+            store.show("Copy a product link first, then tap here.", .info)
+            return
+        }
+        pasted = PendingImport(urls: urls)
+    }
+
+    private func addPasted(_ urls: [String], to id: UUID) {
+        pasted = nil
+        tab = .lists
+        path = [id]
+        Task {
+            let result = await store.receive(urls, into: id)
+            if result.added > 0 {
+                Haptics.success()
+                store.show(result.added == 1 ? "Added 1 gift" : "Added \(result.added) gifts", .success)
+            } else if result.skipped > 0 {
+                store.show(result.skipped == 1 ? "That gift is already on this list" : "Those gifts are already on this list", .info)
+            } else {
+                store.show("Couldn't add that link. Check your connection and try again.", .error)
+            }
+        }
     }
 
     private var pinCard: some View {
@@ -161,15 +236,6 @@ struct HomeView: View {
         .padding(20)
         .background(Theme.skyTint, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .padding(.top, friendLists.isEmpty ? 0 : 8)
-    }
-
-    private var greeting: String {
-        let hour = Calendar.current.component(.hour, from: Date())
-        switch hour {
-        case 5..<12: return "Good morning"
-        case 12..<17: return "Good afternoon"
-        default: return "Good evening"
-        }
     }
 
     private var emptyState: some View {
@@ -433,5 +499,26 @@ struct GiftCard: View {
                 }
             }
         }
+    }
+}
+
+/// A 48 pt tinted, chunky icon button for the header.
+struct HeaderButton: View {
+    let systemImage: String
+    let label: String
+    let tint: Color
+    let ink: Color
+    let edge: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .frame(width: 42, height: 42)
+        }
+        .buttonStyle(ChunkyButtonStyle(fill: tint, edge: edge, foreground: ink, stroke: edge.opacity(0.6),
+                                       height: 44, radius: 14, depth: 4, fullWidth: false, horizontalPadding: 0))
+        .accessibilityLabel(label)
     }
 }

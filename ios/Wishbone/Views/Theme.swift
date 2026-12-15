@@ -114,6 +114,7 @@ struct ChunkyButtonStyle: ButtonStyle {
     var depth: CGFloat = 5
     var fullWidth = true
     var font: Font = .wb(.headline, .heavy)
+    var horizontalPadding: CGFloat = 18
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -125,7 +126,7 @@ struct ChunkyButtonStyle: ButtonStyle {
             .font(font)
             .foregroundStyle(foreground)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .background(shape.fill(fill))
             .overlay {
@@ -220,7 +221,7 @@ struct IconTileButton: View {
                 .frame(width: size - 6, height: size - 6)
         }
         .buttonStyle(ChunkyButtonStyle(fill: .white, edge: Theme.edge, foreground: Theme.text, stroke: Theme.border,
-                                       height: size - 4, radius: 14, depth: 4, fullWidth: false))
+                                       height: size - 4, radius: 14, depth: 4, fullWidth: false, horizontalPadding: 0))
         .accessibilityLabel(label)
     }
 }
