@@ -65,6 +65,7 @@ struct BatchImportSheet: View {
         .background(Theme.background.ignoresSafeArea())
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(Theme.dialogRadius)
+        .scrollBounceBehavior(.basedOnSize)
         .onAppear {
             if !text.isEmpty { findLinks() }
         }

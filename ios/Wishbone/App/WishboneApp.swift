@@ -184,5 +184,6 @@ struct ChooseListSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(Theme.dialogRadius)
+        .scrollBounceBehavior(.basedOnSize)
     }
 }

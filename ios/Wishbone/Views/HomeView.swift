@@ -91,7 +91,6 @@ struct HomeView: View {
         }
         .productBrowser($browser)
         .task { await store.loadGifts() }
-        .refreshable { await store.loadGifts() }
     }
 
     // MARK: Header

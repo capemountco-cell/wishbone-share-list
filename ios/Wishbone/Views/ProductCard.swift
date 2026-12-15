@@ -224,6 +224,7 @@ struct ItemDetailSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(Theme.dialogRadius)
+        .scrollBounceBehavior(.basedOnSize)
         .presentationBackground(.white)
         .confirmationDialog("Remove this gift?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {

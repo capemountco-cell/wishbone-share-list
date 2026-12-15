@@ -50,6 +50,9 @@ struct ListView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        // Only shared lists have anything to refresh. Kept on the scroll view itself so
+        // sheets opened from this screen don't inherit pull to refresh.
+        .refreshable(when: list.isShared) { await store.sync(listID, quiet: false) }
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
@@ -70,7 +73,6 @@ struct ListView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .tint(Theme.text)
         .toolbar { toolbarMenu(list) }
-        .refreshable { await store.sync(listID, quiet: false) }
         .task(id: pollKey(list)) { await poll(list) }
         .onAppear { checkClipboard() }
         .onChange(of: scenePhase) { _, phase in
@@ -594,4 +596,12 @@ struct SelectedItem: Identifiable, Hashable {
 struct ImportDraft: Identifiable {
     let id = UUID()
     let text: String
+}
+
+extension View {
+    /// Pull to refresh only when there's something to refresh.
+    @ViewBuilder
+    func refreshable(when enabled: Bool, action: @escaping @Sendable () async -> Void) -> some View {
+        if enabled { refreshable(action: action) } else { self }
+    }
 }

@@ -60,6 +60,7 @@ struct CreateListSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(Theme.dialogRadius)
+        .scrollBounceBehavior(.basedOnSize)
         .presentationBackground(.white)
     }
 
@@ -147,6 +148,7 @@ struct PinEntrySheet: View {
         }
         .presentationDetents([.height(400)])
         .presentationCornerRadius(Theme.dialogRadius)
+        .scrollBounceBehavior(.basedOnSize)
         .presentationBackground(.white)
     }
 
@@ -253,6 +255,7 @@ struct ShareListSheet: View {
         }
         .presentationDetents([.large])
         .presentationCornerRadius(Theme.dialogRadius)
+        .scrollBounceBehavior(.basedOnSize)
         .presentationBackground(.white)
         .confirmationDialog("Stop sharing this list?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop Sharing", role: .destructive) { stopSharing() }
