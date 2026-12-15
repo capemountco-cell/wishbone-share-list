@@ -129,7 +129,7 @@ struct ListView: View {
         .confirmationDialog("Delete \"\(list.name)\"?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button(list.share?.isOwner == true ? "Delete and stop sharing" : "Delete", role: .destructive) {
                 path.removeAll { $0 == listID }
-                Task { await store.deleteList(listID) }
+                store.removeList(listID)
             }
         } message: {
             Text(list.share?.isOwner == true

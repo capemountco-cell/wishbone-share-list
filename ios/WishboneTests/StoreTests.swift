@@ -346,3 +346,73 @@ extension StoreTests {
         XCTAssertEqual(store.list(list.id)?.items.count, 2)
     }
 }
+
+@MainActor
+final class ListOrderTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var fileURL: URL!
+
+    override func setUp() async throws {
+        defaults = UserDefaults(suiteName: "order-\(UUID().uuidString)")
+        fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("order-\(UUID().uuidString).json")
+    }
+
+    private func makeStore() -> WishlistStore {
+        WishlistStore(api: APIClient(baseURL: URL(string: "https://example.test/api")!, key: "test"), fileURL: fileURL, defaults: defaults)
+    }
+
+    func testNewListsComeFirstAndDraggedOrderSticks() async {
+        let store = makeStore()
+        let a = store.createList(name: "A")
+        let b = store.createList(name: "B")
+        let c = store.createList(name: "C")
+        XCTAssertEqual(store.sortedLists.map(\.name), ["C", "B", "A"])
+
+        store.reorder([a.id, c.id, b.id])
+        XCTAssertEqual(store.sortedLists.map(\.name), ["A", "C", "B"])
+
+        // Saved across launches.
+        XCTAssertEqual(makeStore().sortedLists.map(\.name), ["A", "C", "B"])
+
+        // A new list goes on top; the rest keep their order.
+        _ = store.createList(name: "D")
+        XCTAssertEqual(store.sortedLists.map(\.name), ["D", "A", "C", "B"])
+    }
+
+    func testReorderingASubsetKeepsOtherListsInPlace() async {
+        let store = makeStore()
+        let a = store.createList(name: "A")
+        let b = store.createList(name: "B")
+        let c = store.createList(name: "C")
+        store.reorder([c.id, b.id, a.id])            // C B A
+        store.reorder([a.id, c.id])                    // only A and C swap places
+        XCTAssertEqual(store.sortedLists.map(\.name), ["A", "B", "C"])
+    }
+
+    func testRemoveCanBeUndone() async {
+        let store = makeStore()
+        let a = store.createList(name: "A")
+        let b = store.createList(name: "B")
+        store.reorder([a.id, b.id])
+
+        store.removeList(a.id)
+        XCTAssertEqual(store.sortedLists.map(\.name), ["B"])
+        XCTAssertEqual(store.recentlyRemoved?.id, a.id)
+        XCTAssertEqual(makeStore().lists.count, 1, "removal is saved right away")
+
+        store.undoRemove()
+        XCTAssertNil(store.recentlyRemoved)
+        XCTAssertEqual(store.sortedLists.map(\.name), ["A", "B"], "comes back in its old place")
+        XCTAssertEqual(makeStore().lists.count, 2)
+    }
+
+    func testUndoWindowCloses() async throws {
+        let store = makeStore()
+        let a = store.createList(name: "A")
+        store.removeList(a.id, undoWindow: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(store.recentlyRemoved)
+        store.undoRemove()
+        XCTAssertTrue(store.lists.isEmpty)
+    }
+}

@@ -28,7 +28,17 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            BottomBar(tab: $tab) { showCreate = true }
+            VStack(spacing: 0) {
+                if let removed = store.recentlyRemoved {
+                    UndoBar(name: removed.name) {
+                        Haptics.success()
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { store.undoRemove() }
+                    }
+                    .id(removed.id)
+                }
+                BottomBar(tab: $tab) { showCreate = true }
+            }
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.recentlyRemoved?.id)
         }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showCreate) {
@@ -60,7 +70,7 @@ struct HomeView: View {
             presenting: listToDelete
         ) { list in
             Button(list.share?.isOwner == true ? "Delete and stop sharing" : (list.isOwnedHere ? "Delete" : "Remove"), role: .destructive) {
-                Task { await store.deleteList(list.id) }
+                withAnimation { store.removeList(list.id) }
             }
         } message: { list in
             Text(list.share?.isOwner == true
@@ -80,7 +90,7 @@ struct HomeView: View {
                 if myLists.isEmpty {
                     emptyState
                 } else {
-                    ForEach(myLists) { list in listLink(list) }
+                    cards(myLists)
                 }
                 if store.giftsEnabled && !store.gifts.isEmpty {
                     giftIdeas
@@ -94,26 +104,21 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header(kicker: "Lists people shared with you", title: "Friends")
-                ForEach(friendLists) { list in listLink(list) }
+                cards(friendLists)
                 pinCard
             }
             .modifier(TabContent(reduceMotion: reduceMotion, ids: friendLists.map(\.id)))
         }
     }
 
-    private func listLink(_ list: Wishlist) -> some View {
-        NavigationLink(value: list.id) {
-            ListCard(list: list)
-        }
-        .buttonStyle(CardPressStyle())
-        .contextMenu {
-            Button(role: .destructive) {
-                listToDelete = list
-            } label: {
-                Label(list.isOwnedHere ? "Delete list" : "Remove from this iPhone", systemImage: "trash")
-            }
-        }
-        .transition(.scale(scale: 0.95).combined(with: .opacity))
+    private func cards(_ lists: [Wishlist]) -> some View {
+        ReorderableLists(
+            lists: lists,
+            onOpen: { path.append($0) },
+            onReorder: { store.reorder($0) },
+            onDelete: { store.removeList($0.id) },
+            onAskDelete: { listToDelete = $0 }
+        )
     }
 
     // MARK: Header

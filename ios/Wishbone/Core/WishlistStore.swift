@@ -39,6 +39,7 @@ final class WishlistStore {
     enum Keys {
         static let claimName = "wb.claimName"
         static let shareToFeed = "wb.shareToFeed"
+        static let listOrder = "wb.listOrder"
     }
 
     init(api: APIClient, fileURL: URL, defaults: UserDefaults = .standard) {
@@ -48,6 +49,7 @@ final class WishlistStore {
         self.claimName = defaults.string(forKey: Keys.claimName) ?? ""
         self.shareToFeed = defaults.bool(forKey: Keys.shareToFeed)
         self.lists = Self.load(from: fileURL)
+        self.listOrder = (defaults.stringArray(forKey: Keys.listOrder) ?? []).compactMap(UUID.init(uuidString:))
     }
 
     static func live() -> WishlistStore {
@@ -61,9 +63,71 @@ final class WishlistStore {
 
     // MARK: Reading
 
-    /// Most recently changed first.
+    /// The order the person dragged their lists into. Lists not in it yet (new ones) come first, newest first.
+    private(set) var listOrder: [UUID] = [] {
+        didSet { defaults.set(listOrder.map(\.uuidString), forKey: Keys.listOrder) }
+    }
+
+    /// A list just removed that can still be brought back.
+    private(set) var recentlyRemoved: Wishlist?
+    @ObservationIgnored private var pendingRemovals: [UUID: Task<Void, Never>] = [:]
+
     var sortedLists: [Wishlist] {
-        lists.sorted { $0.updatedAt > $1.updatedAt }
+        let rank = Dictionary(listOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let unranked = lists.enumerated()
+            .filter { rank[$0.element.id] == nil }
+            .sorted { ($0.element.createdAt, $1.offset) > ($1.element.createdAt, $0.offset) }
+            .map(\.element)
+        let ranked = lists.filter { rank[$0.id] != nil }.sorted { rank[$0.id]! < rank[$1.id]! }
+        return unranked + ranked
+    }
+
+    /// Saves a new order for some of the lists (say, the ones on one tab). The others keep their places.
+    func reorder(_ visible: [UUID]) {
+        var full = sortedLists.map(\.id)
+        let moving = Set(visible)
+        var next = visible.makeIterator()
+        for i in full.indices where moving.contains(full[i]) {
+            if let id = next.next() { full[i] = id }
+        }
+        listOrder = full
+    }
+
+    /// Takes a list off this iPhone at once, but waits before deleting the online copy so it can be undone.
+    func removeList(_ id: UUID, undoWindow: Duration = .seconds(6)) {
+        guard let list = list(id) else { return }
+        if let earlier = recentlyRemoved, earlier.id != id { finishRemoval(of: earlier) }
+        lists.removeAll { $0.id == id }
+        save()
+        recentlyRemoved = list
+        pendingRemovals[id]?.cancel()
+        pendingRemovals[id] = Task { [weak self] in
+            try? await Task.sleep(for: undoWindow)
+            guard !Task.isCancelled else { return }
+            self?.finishRemoval(of: list)
+        }
+    }
+
+    /// Brings back the list removed last.
+    func undoRemove() {
+        guard let list = recentlyRemoved else { return }
+        pendingRemovals[list.id]?.cancel()
+        pendingRemovals[list.id] = nil
+        recentlyRemoved = nil
+        if self.list(list.id) == nil {
+            lists.append(list)
+            save()
+        }
+    }
+
+    private func finishRemoval(of list: Wishlist) {
+        pendingRemovals[list.id]?.cancel()
+        pendingRemovals[list.id] = nil
+        if recentlyRemoved?.id == list.id { recentlyRemoved = nil }
+        // Deleting a list you shared also removes the online copy.
+        if let share = list.share, let token = share.ownerToken {
+            Task { try? await api.unshare(pin: share.pin, ownerToken: token) }
+        }
     }
 
     func list(_ id: UUID) -> Wishlist? {
