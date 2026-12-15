@@ -1,0 +1,333 @@
+import Foundation
+import Observation
+
+struct ToastMessage: Identifiable, Equatable {
+    enum Kind { case success, info, error }
+    let id = UUID()
+    let text: String
+    let kind: Kind
+}
+
+/// All wishlists live on this device (a JSON file). Lists the person chose to share also live on the server,
+/// which is the source of truth for them; the device keeps a copy so they open instantly and offline.
+@Observable
+@MainActor
+final class WishlistStore {
+    private(set) var lists: [Wishlist] = []
+    private(set) var gifts: [Gift] = []
+    private(set) var giftsEnabled = true
+    private(set) var addingTo: Set<UUID> = []
+    var toast: ToastMessage?
+
+    var claimName: String {
+        didSet { defaults.set(claimName, forKey: Keys.claimName) }
+    }
+
+    var shareToFeed: Bool {
+        didSet { defaults.set(shareToFeed, forKey: Keys.shareToFeed) }
+    }
+
+    @ObservationIgnored let api: APIClient
+    @ObservationIgnored private let fileURL: URL
+    @ObservationIgnored private let defaults: UserDefaults
+
+    enum Keys {
+        static let claimName = "wb.claimName"
+        static let shareToFeed = "wb.shareToFeed"
+    }
+
+    init(api: APIClient, fileURL: URL, defaults: UserDefaults = .standard) {
+        self.api = api
+        self.fileURL = fileURL
+        self.defaults = defaults
+        self.claimName = defaults.string(forKey: Keys.claimName) ?? ""
+        self.shareToFeed = defaults.bool(forKey: Keys.shareToFeed)
+        self.lists = Self.load(from: fileURL)
+    }
+
+    static func live() -> WishlistStore {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Wishbone", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return WishlistStore(api: APIClient(), fileURL: dir.appendingPathComponent("lists.json"))
+    }
+
+    // MARK: Reading
+
+    /// Most recently changed first.
+    var sortedLists: [Wishlist] {
+        lists.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    func list(_ id: UUID) -> Wishlist? {
+        lists.first { $0.id == id }
+    }
+
+    func isAdding(to id: UUID) -> Bool {
+        addingTo.contains(id)
+    }
+
+    // MARK: Lists
+
+    @discardableResult
+    func createList(name: String) -> Wishlist {
+        let list = Wishlist(name: Self.cleanName(name))
+        lists.insert(list, at: 0)
+        save()
+        return list
+    }
+
+    func deleteList(_ id: UUID) async {
+        guard let list = list(id) else { return }
+        lists.removeAll { $0.id == id }
+        save()
+        // Deleting a list you shared also removes the online copy.
+        if let share = list.share, let token = share.ownerToken {
+            try? await api.unshare(pin: share.pin, ownerToken: token)
+        }
+    }
+
+    func renameList(_ id: UUID, to name: String) async throws {
+        guard let list = list(id) else { return }
+        let clean = Self.cleanName(name)
+        if let share = list.share {
+            guard let token = share.ownerToken else { throw APIError.notOwner }
+            _ = try await api.rename(pin: share.pin, ownerToken: token, name: clean)
+        }
+        update(id) { $0.name = clean }
+    }
+
+    func setSurpriseMode(_ on: Bool, for id: UUID) {
+        update(id, touch: false) { $0.surpriseMode = on }
+    }
+
+    // MARK: Items
+
+    /// Adds a product from pasted text. Never loses the link: if the product can't be read (or the phone is
+    /// offline) the item is saved with just its link and can be refreshed later.
+    @discardableResult
+    func addItem(to id: UUID, text: String) async throws -> ItemStatus {
+        guard let url = WishLogic.extractURL(from: text) else { throw APIError.invalidURL }
+        guard let list = list(id) else { throw APIError.notFound }
+        addingTo.insert(id)
+        defer { addingTo.remove(id) }
+
+        if let share = list.share {
+            let env = try await api.addItem(pin: share.pin, url: url, shareToFeed: shareToFeed)
+            update(id) { l in
+                l.items.removeAll { $0.id == env.item.id }
+                l.items.insert(env.item, at: 0)
+            }
+            return env.item.status
+        }
+
+        do {
+            let env = try await api.preview(url: url, shareToFeed: shareToFeed)
+            var item = env.item
+            item.id = UUID().uuidString
+            item.createdAt = Date()
+            update(id) { $0.items.insert(item, at: 0) }
+            return item.status
+        } catch let error as APIError where error.isNetwork {
+            let item = WishItem(url: url, merchant: WishLogic.merchant(from: url), status: .partial)
+            update(id) { $0.items.insert(item, at: 0) }
+            return .partial
+        }
+    }
+
+    func deleteItem(_ itemID: String, from id: UUID) async throws {
+        guard let list = list(id) else { return }
+        let backup = list.items
+        update(id) { $0.items.removeAll { $0.id == itemID } }
+        guard let share = list.share else { return }
+        do {
+            try await api.deleteItem(pin: share.pin, itemID: itemID)
+        } catch let error as APIError where error.code == APIError.notFound.code {
+            // Already gone on the server.
+        } catch {
+            update(id, touch: false) { $0.items = backup }
+            throw error
+        }
+    }
+
+    func saveEdits(_ edited: WishItem, in id: UUID) async throws {
+        guard let list = list(id) else { return }
+        if let share = list.share {
+            let patch = ItemPatch.edits(title: edited.title, brand: edited.brand, price: edited.price, note: edited.note)
+            let env = try await api.updateItem(pin: share.pin, itemID: edited.id, patch: patch)
+            replace(env.item, in: id)
+        } else {
+            var item = edited
+            if let t = item.title, !t.isEmpty { item.status = .full }
+            replace(item, in: id)
+        }
+    }
+
+    func setClaimed(_ claimed: Bool, itemID: String, in id: UUID) async throws {
+        guard let list = list(id) else { return }
+        let name = claimName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let by: String? = claimed && !name.isEmpty ? String(name.prefix(40)) : nil
+        if let share = list.share {
+            let env = try await api.updateItem(pin: share.pin, itemID: itemID, patch: .claim(claimed, by: by))
+            replace(env.item, in: id)
+        } else {
+            update(id) { l in
+                guard let i = l.items.firstIndex(where: { $0.id == itemID }) else { return }
+                l.items[i].claimed = claimed
+                l.items[i].claimedBy = by
+            }
+        }
+    }
+
+    /// Reads the product page again. Returns whether anything new was found.
+    @discardableResult
+    func refreshItem(_ itemID: String, in id: UUID) async throws -> Bool {
+        guard let list = list(id), let item = list.items.first(where: { $0.id == itemID }) else { return false }
+        if let share = list.share {
+            let env = try await api.refreshItem(pin: share.pin, itemID: itemID)
+            replace(env.item, in: id)
+            return env.updated ?? true
+        }
+        let found = try await api.preview(url: item.url, shareToFeed: false).item
+        var merged = item
+        if let v = found.title { merged.title = v }
+        if let v = found.brand { merged.brand = v }
+        if let v = found.price { merged.price = v }
+        if let v = found.imageURL { merged.imageURL = v }
+        if let v = found.affiliateURL { merged.affiliateURL = v }
+        if let v = found.merchant { merged.merchant = v }
+        if merged.title != nil || merged.imageURL != nil { merged.status = .full }
+        replace(merged, in: id)
+        return found.title != nil || found.imageURL != nil || found.price != nil
+    }
+
+    // MARK: Sharing (optional)
+
+    func startSharing(_ id: UUID) async throws {
+        guard let list = list(id), list.share == nil else { return }
+        let env = try await api.publish(name: list.name, items: list.items)
+        guard let token = env.ownerToken else { throw APIError.unknown }
+        update(id) { l in
+            l.share = ShareInfo(pin: env.list.pin, remoteID: env.list.id, ownerToken: token)
+            if let items = env.items { l.items = items }
+            l.lastSynced = Date()
+        }
+    }
+
+    /// Owner: deletes the online copy. The list stays on this phone.
+    func stopSharing(_ id: UUID) async throws {
+        guard let share = list(id)?.share else { return }
+        guard let token = share.ownerToken else { throw APIError.notOwner }
+        do {
+            try await api.unshare(pin: share.pin, ownerToken: token)
+        } catch let error as APIError where error.code == APIError.notFound.code {
+            // Already removed.
+        }
+        update(id) { $0.share = nil }
+    }
+
+    /// Opens a list someone shared. Returns the local id (reuses it if this phone already has that list).
+    func openShared(pin raw: String) async throws -> UUID {
+        let pin = raw.filter { $0.isASCII && $0.isNumber }
+        guard WishLogic.isValidPin(pin) else { throw APIError.invalidPin }
+        if let existing = lists.first(where: { $0.share?.pin == pin }) {
+            await sync(existing.id)
+            return existing.id
+        }
+        let env = try await api.open(pin: pin)
+        let list = Wishlist(
+            name: env.list.name?.isEmpty == false ? env.list.name! : "Shared Wishlist",
+            items: env.items ?? [],
+            share: ShareInfo(pin: pin, remoteID: env.list.id, ownerToken: nil),
+            lastSynced: Date()
+        )
+        lists.insert(list, at: 0)
+        save()
+        return list.id
+    }
+
+    /// Pulls the latest copy of a shared list. Quiet unless asked: used for live sync while a list is open.
+    func sync(_ id: UUID, quiet: Bool = true) async {
+        guard let share = list(id)?.share else { return }
+        do {
+            let env = try await api.open(pin: share.pin)
+            guard let current = list(id) else { return }
+            let name = env.list.name?.isEmpty == false ? env.list.name! : current.name
+            let items = env.items ?? current.items
+            if items != current.items || name != current.name {
+                update(id, touch: false) { l in
+                    l.name = name
+                    l.items = items
+                }
+            }
+            update(id, touch: false) { $0.lastSynced = Date() }
+        } catch let error as APIError where error.code == APIError.notFound.code {
+            update(id, touch: false) { $0.share = nil }
+            show("This list is no longer shared. Your copy stays on this iPhone.", .info)
+        } catch {
+            if !quiet { show(error) }
+        }
+    }
+
+    // MARK: Feed
+
+    func loadGifts() async {
+        do {
+            let env = try await api.latestGifts()
+            giftsEnabled = env.enabled
+            gifts = env.gifts
+        } catch {
+            // The feed is optional; keep what we have.
+        }
+    }
+
+    // MARK: Toasts
+
+    func show(_ text: String, _ kind: ToastMessage.Kind = .info) {
+        toast = ToastMessage(text: text, kind: kind)
+    }
+
+    func show(_ error: Error) {
+        show((error as? APIError)?.message ?? APIError.unknown.message, .error)
+    }
+
+    // MARK: Storage
+
+    private func replace(_ item: WishItem, in id: UUID) {
+        update(id) { l in
+            if let i = l.items.firstIndex(where: { $0.id == item.id }) {
+                l.items[i] = item
+            } else {
+                l.items.insert(item, at: 0)
+            }
+        }
+    }
+
+    private func update(_ id: UUID, touch: Bool = true, _ change: (inout Wishlist) -> Void) {
+        guard let i = lists.firstIndex(where: { $0.id == id }) else { return }
+        change(&lists[i])
+        if touch { lists[i].updatedAt = Date() }
+        save()
+    }
+
+    func save() {
+        do {
+            let data = try WBJSON.encoder.encode(lists)
+            try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            #if DEBUG
+            print("Wishbone: could not save lists: \(error)")
+            #endif
+        }
+    }
+
+    static func load(from url: URL) -> [Wishlist] {
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        return (try? WBJSON.decoder.decode([Wishlist].self, from: data)) ?? []
+    }
+
+    static func cleanName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "My Wishlist" : String(trimmed.prefix(60))
+    }
+}

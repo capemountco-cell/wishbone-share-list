@@ -1,0 +1,263 @@
+import XCTest
+@testable import Wishbone
+
+/// Stands in for the wishbone-api server.
+final class MockServer: URLProtocol {
+    static var handler: ((String, [String: Any]) throws -> (Int, Any))?
+    static var calls: [String] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let body = Self.bodyData(request).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let action = body["action"] as? String ?? ""
+        Self.calls.append(action)
+        do {
+            guard let handler = Self.handler else { throw URLError(.badServerResponse) }
+            let (status, json) = try handler(action, body)
+            let data = try JSONSerialization.data(withJSONObject: json)
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+
+    private static func bodyData(_ request: URLRequest) -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let n = stream.read(&buffer, maxLength: buffer.count)
+            if n <= 0 { break }
+            data.append(buffer, count: n)
+        }
+        return data
+    }
+}
+
+@MainActor
+final class StoreTests: XCTestCase {
+    private var fileURL: URL!
+    private var defaults: UserDefaults!
+
+    override func setUp() async throws {
+        fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("wb-\(UUID().uuidString).json")
+        defaults = UserDefaults(suiteName: "wb-tests-\(UUID().uuidString)")
+        MockServer.calls = []
+        MockServer.handler = nil
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: fileURL)
+    }
+
+    private func makeStore() -> WishlistStore {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockServer.self]
+        let api = APIClient(baseURL: URL(string: "https://example.test/wishbone-api")!, key: "test", session: URLSession(configuration: config))
+        return WishlistStore(api: api, fileURL: fileURL, defaults: defaults)
+    }
+
+    nonisolated static func itemJSON(id: String = "srv-1", url: String = "https://shop.test/p/1", title: String? = "Scarf", price: Double? = 30, claimed: Bool = false) -> [String: Any] {
+        [
+            "id": id, "url": url,
+            "title": title.map { $0 as Any } ?? NSNull(),
+            "price": price.map { $0 as Any } ?? NSNull(),
+            "image_url": "https://shop.test/i.jpg", "status": title == nil ? "partial" : "full",
+            "claimed": claimed, "created_at": "2026-12-15T17:27:06.985895+00:00",
+        ]
+    }
+
+    func testCreateListPersistsOnDevice() {
+        let store = makeStore()
+        let list = store.createList(name: "  ")
+        XCTAssertEqual(list.name, "My Wishlist")
+        let reloaded = makeStore()
+        XCTAssertEqual(reloaded.lists.map(\.id), [list.id])
+        XCTAssertTrue(MockServer.calls.isEmpty, "Creating a list must not touch the server")
+    }
+
+    func testAddItemToLocalListUsesPreviewOnly() async throws {
+        MockServer.handler = { action, body in
+            XCTAssertEqual(action, "preview")
+            XCTAssertEqual(body["url"] as? String, "https://shop.test/p/1")
+            return (200, ["status": "full", "item": StoreTests.itemJSON()])
+        }
+        let store = makeStore()
+        let list = store.createList(name: "Birthday")
+        let status = try await store.addItem(to: list.id, text: "look https://shop.test/p/1 !")
+        XCTAssertEqual(status, .full)
+        let item = try XCTUnwrap(store.list(list.id)?.items.first)
+        XCTAssertEqual(item.title, "Scarf")
+        XCTAssertNotEqual(item.id, "srv-1", "Local items get their own id")
+        XCTAssertEqual(makeStore().list(list.id)?.items.count, 1, "Saved to disk")
+    }
+
+    func testAddItemOfflineKeepsTheLink() async throws {
+        MockServer.handler = { _, _ in throw URLError(.notConnectedToInternet) }
+        let store = makeStore()
+        let list = store.createList(name: "Offline")
+        let status = try await store.addItem(to: list.id, text: "https://www.rei.com/product/123")
+        XCTAssertEqual(status, .partial)
+        let item = try XCTUnwrap(store.list(list.id)?.items.first)
+        XCTAssertEqual(item.url, "https://www.rei.com/product/123")
+        XCTAssertEqual(item.merchant, "Rei")
+        XCTAssertEqual(item.status, .partial)
+    }
+
+    func testAddItemRejectsNonLinks() async {
+        let store = makeStore()
+        let list = store.createList(name: "X")
+        do {
+            try await store.addItem(to: list.id, text: "socks")
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual(error as? APIError, .invalidURL)
+        }
+        XCTAssertTrue(MockServer.calls.isEmpty)
+    }
+
+    func testServerErrorMessageIsShown() async {
+        MockServer.handler = { _, _ in (400, ["error": "That doesn't look like a product link.", "code": "E_URL_INVALID"]) }
+        let store = makeStore()
+        let list = store.createList(name: "X")
+        do {
+            try await store.addItem(to: list.id, text: "https://a.test/x")
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual((error as? APIError)?.code, "E_URL_INVALID")
+        }
+    }
+
+    func testLocalEditsClaimsAndDelete() async throws {
+        let store = makeStore()
+        var list = store.createList(name: "Mine")
+        MockServer.handler = { _, _ in (200, ["status": "partial", "item": StoreTests.itemJSON(title: nil, price: nil)]) }
+        try await store.addItem(to: list.id, text: "https://shop.test/p/1")
+        list = try XCTUnwrap(store.list(list.id))
+        var item = try XCTUnwrap(list.items.first)
+        XCTAssertEqual(item.status, .partial)
+
+        item.title = "Wool Scarf"
+        item.price = 42
+        try await store.saveEdits(item, in: list.id)
+        XCTAssertEqual(store.list(list.id)?.items.first?.title, "Wool Scarf")
+        XCTAssertEqual(store.list(list.id)?.items.first?.status, .full)
+
+        store.claimName = "Ana"
+        try await store.setClaimed(true, itemID: item.id, in: list.id)
+        XCTAssertEqual(store.list(list.id)?.items.first?.claimedBy, "Ana")
+        XCTAssertEqual(WishLogic.totals(store.list(list.id)!.items).remaining, 0)
+
+        let callsBefore = MockServer.calls.count
+        try await store.deleteItem(item.id, from: list.id)
+        XCTAssertEqual(store.list(list.id)?.items.count, 0)
+        XCTAssertEqual(MockServer.calls.count, callsBefore, "Local edits never call the server")
+    }
+
+    func testStartSharingThenStopSharing() async throws {
+        MockServer.handler = { action, body in
+            switch action {
+            case "publish_list":
+                XCTAssertEqual(body["name"] as? String, "Wedding")
+                XCTAssertEqual((body["items"] as? [Any])?.count, 0)
+                return (200, ["list": ["id": "remote-1", "pin": "554121", "name": "Wedding"], "items": [], "ownerToken": "secret"])
+            case "unshare_list":
+                XCTAssertEqual(body["ownerToken"] as? String, "secret")
+                return (200, ["ok": true])
+            default:
+                XCTFail("Unexpected \(action)")
+                return (500, [:])
+            }
+        }
+        let store = makeStore()
+        let list = store.createList(name: "Wedding")
+        try await store.startSharing(list.id)
+        let share = try XCTUnwrap(store.list(list.id)?.share)
+        XCTAssertEqual(share.pin, "554121")
+        XCTAssertTrue(share.isOwner)
+
+        try await store.stopSharing(list.id)
+        XCTAssertNil(store.list(list.id)?.share)
+        XCTAssertNotNil(store.list(list.id), "The list stays on the phone")
+    }
+
+    func testOpenSharedListAndSync() async throws {
+        var serverItems: [[String: Any]] = [StoreTests.itemJSON()]
+        MockServer.handler = { action, body in
+            XCTAssertEqual(action, "open_list")
+            XCTAssertEqual(body["pin"] as? String, "123456")
+            return (200, ["list": ["id": "r9", "pin": "123456", "name": "Mom's List"], "items": serverItems])
+        }
+        let store = makeStore()
+        let id = try await store.openShared(pin: "123 456")
+        let list = try XCTUnwrap(store.list(id))
+        XCTAssertEqual(list.name, "Mom's List")
+        XCTAssertFalse(list.share?.isOwner ?? true)
+        XCTAssertEqual(list.items.count, 1)
+
+        // Opening the same PIN again reuses the list.
+        serverItems.append(StoreTests.itemJSON(id: "srv-2", url: "https://shop.test/p/2", title: "Hat", price: 15, claimed: true))
+        let again = try await store.openShared(pin: "123456")
+        XCTAssertEqual(again, id)
+        XCTAssertEqual(store.lists.count, 1)
+        XCTAssertEqual(store.list(id)?.items.count, 2)
+    }
+
+    func testRenameSharedListNeedsOwnership() async throws {
+        MockServer.handler = { _, _ in (200, ["list": ["id": "r9", "pin": "123456", "name": "Theirs"], "items": []]) }
+        let store = makeStore()
+        let id = try await store.openShared(pin: "123456")
+        do {
+            try await store.renameList(id, to: "Mine now")
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual(error as? APIError, .notOwner)
+        }
+        XCTAssertEqual(store.list(id)?.name, "Theirs")
+    }
+
+    func testSyncDetectsUnsharedList() async throws {
+        var exists = true
+        MockServer.handler = { _, _ in
+            exists
+                ? (200, ["list": ["id": "r9", "pin": "123456", "name": "Gone soon"], "items": []])
+                : (404, ["error": "No wishlist has that PIN.", "code": "E_NOT_FOUND"])
+        }
+        let store = makeStore()
+        let id = try await store.openShared(pin: "123456")
+        exists = false
+        await store.sync(id)
+        XCTAssertNil(store.list(id)?.share, "Becomes a device-only copy")
+        XCTAssertNotNil(store.toast)
+    }
+
+    func testInvalidPinNeverCallsServer() async {
+        let store = makeStore()
+        do {
+            _ = try await store.openShared(pin: "12")
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual(error as? APIError, .invalidPin)
+        }
+        XCTAssertTrue(MockServer.calls.isEmpty)
+    }
+
+    func testSettingsPersist() {
+        let store = makeStore()
+        store.claimName = "Jo"
+        store.shareToFeed = true
+        let again = makeStore()
+        XCTAssertEqual(again.claimName, "Jo")
+        XCTAssertTrue(again.shareToFeed)
+    }
+}

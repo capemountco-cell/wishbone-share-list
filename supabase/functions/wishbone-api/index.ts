@@ -1,0 +1,307 @@
+// wishbone-api: the single server endpoint for the Wishbone iOS app.
+// All wb_* tables are service-role only; the app never talks to the database directly.
+// Optional secret: SERPAPI_KEY (product lookup). Without it the HTML/JSON-LD parser is used.
+import { createClient } from "npm:@supabase/supabase-js@2.75.1";
+import {
+  ApiError, affiliate, decode, fetchHtml, merchantFrom, normalizeUrl, parseHtml, type Product, shopify, toPrice,
+} from "./parse.ts";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+};
+const VERSION = "1.1.0";
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  auth: { persistSession: false },
+});
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+}
+
+async function serpApi(url: string, key: string): Promise<Product> {
+  try {
+    const s = new URL("https://serpapi.com/search");
+    s.searchParams.set("engine", "google_product");
+    s.searchParams.set("url", url);
+    s.searchParams.set("api_key", key);
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 6000);
+    const r = await fetch(s, { signal: ctrl.signal }).finally(() => clearTimeout(t));
+    if (!r.ok) return {};
+    const d = await r.json();
+    const p = d.product_results ?? d.shopping_results?.[0];
+    if (!p) return {};
+    return { title: p.title, brand: p.brand ?? p.source, price: toPrice(p.price), imageUrl: p.image ?? p.thumbnail };
+  } catch {
+    return {};
+  }
+}
+
+async function lookup(url: string): Promise<{ product: Product; adapter: string }> {
+  const key = Deno.env.get("SERPAPI_KEY");
+  if (key) {
+    const p = await serpApi(url, key);
+    if (p.title || p.imageUrl) return { product: p, adapter: "serpapi" };
+  }
+  if (/\/products\//.test(new URL(url).pathname)) {
+    const s = await shopify(url);
+    if (s.title && s.imageUrl) return { product: s, adapter: "shopify" };
+  }
+  let html = await fetchHtml(url, 7000);
+  if (!html || html.length < 10_000) {
+    await new Promise((r) => setTimeout(r, 700));
+    html = (await fetchHtml(url, 5000)) ?? html;
+  }
+  if (!html) return { product: {}, adapter: "none" };
+  return { product: parseHtml(html, url), adapter: "html" };
+}
+
+// ───────────────────────── Data helpers ─────────────────────────
+const ITEM_COLS = "id,list_id,url,affiliate_url,merchant,title,brand,price,image_url,status,claimed,claimed_by,note,created_at,updated_at";
+const LIST_COLS = "id,pin,name,created_at,updated_at";
+
+function cleanPin(pin: unknown): string {
+  const s = String(pin ?? "").replace(/\D/g, "");
+  if (s.length !== 6) throw new ApiError(400, "E_PIN_INVALID", "A PIN has 6 digits.");
+  return s;
+}
+
+async function callerKey(req: Request): Promise<string> {
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`wb:${ip}`));
+  return [...new Uint8Array(buf)].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function listByPin(pin: string, req?: Request) {
+  if (req) {
+    const caller = await callerKey(req);
+    const since = new Date(Date.now() - 10 * 60_000).toISOString();
+    const { count } = await db.from("wb_pin_attempts").select("id", { count: "exact", head: true }).eq("caller", caller).gte("at", since);
+    if ((count ?? 0) >= 25) throw new ApiError(429, "E_RATE_LIMIT", "Too many wrong PINs. Try again in a few minutes.");
+    const { data } = await db.from("wb_lists").select(LIST_COLS).eq("pin", pin).maybeSingle();
+    if (!data) {
+      await db.from("wb_pin_attempts").insert({ caller });
+      throw new ApiError(404, "E_NOT_FOUND", "No wishlist has that PIN.");
+    }
+    return data;
+  }
+  const { data } = await db.from("wb_lists").select(LIST_COLS).eq("pin", pin).maybeSingle();
+  if (!data) throw new ApiError(404, "E_NOT_FOUND", "No wishlist has that PIN.");
+  return data;
+}
+
+async function itemsFor(listId: string) {
+  const { data, error } = await db.from("wb_items").select(ITEM_COLS).eq("list_id", listId).order("created_at", { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+async function setting(key: string): Promise<string | undefined> {
+  const { data } = await db.from("wb_settings").select("value").eq("key", key).maybeSingle();
+  return data?.value;
+}
+
+function trimText(v: unknown, max: number): string | null {
+  if (v == null) return null;
+  const s = String(v).trim();
+  return s ? s.slice(0, max) : null;
+}
+
+
+async function sha256(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function randomToken(): string {
+  return [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function ownedList(b: any) {
+  const pin = cleanPin(b.pin);
+  const { data } = await db.from("wb_lists").select(`${LIST_COLS},owner_hash`).eq("pin", pin).maybeSingle();
+  if (!data) throw new ApiError(404, "E_NOT_FOUND", "No wishlist has that PIN.");
+  if (!data.owner_hash || typeof b.ownerToken !== "string" || (await sha256(b.ownerToken)) !== data.owner_hash) {
+    throw new ApiError(403, "E_NOT_OWNER", "Only the phone that shared this list can do that.");
+  }
+  return data;
+}
+
+// Normalizes a pasted link and reads the product. Never fails for a valid URL: partial items keep the link.
+async function enrich(raw: unknown) {
+  if (!raw || typeof raw !== "string") throw new ApiError(400, "E_URL_INVALID", "That doesn't look like a product link.");
+  let url: string;
+  try { url = normalizeUrl(raw); } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(400, "E_URL_INVALID", "That doesn't look like a product link.");
+  }
+  const tag = (await setting("amazon_associate_tag")) ?? "wishbone05-20";
+  const started = Date.now();
+  const { product, adapter } = await lookup(url);
+  const status = product.title || product.imageUrl ? "full" : "partial";
+  console.log(JSON.stringify({ host: new URL(url).hostname, adapter, status, ms: Date.now() - started }));
+  return {
+    status, adapter,
+    item: {
+      url, original_url: raw.slice(0, 2000), canonical_url: url, affiliate_url: affiliate(url, tag), merchant: merchantFrom(url),
+      title: product.title ?? null, brand: product.brand ?? null, price: product.price ?? null,
+      image_url: product.imageUrl ?? null, status,
+    },
+  };
+}
+
+async function addToFeed(itemId: string | null, it: any) {
+  if (!it.image_url) return;
+  await db.from("wb_latest_gifts").insert({
+    item_id: itemId, title: it.title, price: it.price, image_url: it.image_url,
+    merchant: it.merchant, product_url: it.url, affiliate_url: it.affiliate_url,
+  });
+}
+
+// ───────────────────────── Actions ─────────────────────────
+async function handle(action: string, b: any, req: Request): Promise<unknown> {
+  switch (action) {
+    case "health":
+      return { ok: true, version: VERSION, time: new Date().toISOString() };
+
+    case "preview": {
+      // Local (unshared) lists live only on the device: this reads a product link and stores nothing,
+      // except an anonymous card in the "Latest gift ideas" feed when the person opted in.
+      const p = await enrich(b.url);
+      if (b.shareToFeed === true && p.status === "full") await addToFeed(null, p.item);
+      return { status: p.status, adapterUsed: p.adapter, item: p.item };
+    }
+
+    case "publish_list": {
+      // Turns on sharing for a device list: copies it to the server and returns its PIN + an owner token.
+      const name = trimText(b.name, 60);
+      const items = Array.isArray(b.items) ? b.items.slice(0, 500) : [];
+      const ownerToken = randomToken();
+      const ownerHash = await sha256(ownerToken);
+      let list: any;
+      for (let i = 0; i < 8 && !list; i++) {
+        const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+        const { data, error } = await db.from("wb_lists").insert({ pin, name, owner_hash: ownerHash }).select(LIST_COLS).single();
+        if (!error) list = data;
+        else if (error.code !== "23505") throw error;
+      }
+      if (!list) throw new ApiError(500, "E_UNKNOWN", "Couldn't share right now. Try again.");
+      if (items.length) {
+        const rows = items.filter((it: any) => typeof it?.url === "string").map((it: any) => ({
+          list_id: list.id, url: String(it.url).slice(0, 2000), affiliate_url: trimText(it.affiliate_url, 2000),
+          merchant: trimText(it.merchant, 80), title: trimText(it.title, 200), brand: trimText(it.brand, 80),
+          price: toPrice(it.price) ?? null, image_url: trimText(it.image_url, 2000),
+          status: it.status === "partial" ? "partial" : "full", claimed: !!it.claimed,
+          claimed_by: it.claimed ? trimText(it.claimed_by, 40) : null, note: trimText(it.note, 500),
+          created_at: typeof it.created_at === "string" ? it.created_at : new Date().toISOString(),
+        }));
+        const { error } = await db.from("wb_items").insert(rows);
+        if (error) {
+          await db.from("wb_lists").delete().eq("id", list.id);
+          throw error;
+        }
+      }
+      return { list, items: await itemsFor(list.id), ownerToken };
+    }
+
+    case "open_list": {
+      const list = await listByPin(cleanPin(b.pin), req);
+      return { list, items: await itemsFor(list.id) };
+    }
+
+    case "rename_list": {
+      const list = await ownedList(b);
+      const { data, error } = await db.from("wb_lists").update({ name: trimText(b.name, 60), updated_at: new Date().toISOString() })
+        .eq("id", list.id).select(LIST_COLS).single();
+      if (error) throw error;
+      return { list: data };
+    }
+
+    case "unshare_list": {
+      const list = await ownedList(b);
+      const { error } = await db.from("wb_lists").delete().eq("id", list.id);
+      if (error) throw error;
+      return { ok: true };
+    }
+
+    case "add_item": {
+      const list = await listByPin(cleanPin(b.pin));
+      const p = await enrich(b.url);
+      const { data: item, error } = await db.from("wb_items").insert({ list_id: list.id, ...p.item }).select(ITEM_COLS).single();
+      if (error) throw error;
+      if (b.shareToFeed === true && p.status === "full") await addToFeed(item.id, item);
+      return { status: p.status, adapterUsed: p.adapter, item };
+    }
+
+    case "refresh_item": {
+      const list = await listByPin(cleanPin(b.pin));
+      const { data: cur } = await db.from("wb_items").select(ITEM_COLS).eq("id", b.itemId).eq("list_id", list.id).maybeSingle();
+      if (!cur) throw new ApiError(404, "E_NOT_FOUND", "That item is gone.");
+      const { product } = await lookup(cur.url);
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (product.title) patch.title = product.title;
+      if (product.brand) patch.brand = product.brand;
+      if (product.price) patch.price = product.price;
+      if (product.imageUrl) patch.image_url = product.imageUrl;
+      if (product.title || product.imageUrl || cur.title || cur.image_url) patch.status = "full";
+      const { data, error } = await db.from("wb_items").update(patch).eq("id", cur.id).select(ITEM_COLS).single();
+      if (error) throw error;
+      return { item: data, updated: !!(product.title || product.imageUrl || product.price) };
+    }
+
+    case "update_item": {
+      const list = await listByPin(cleanPin(b.pin));
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if ("title" in b) patch.title = trimText(b.title, 200);
+      if ("brand" in b) patch.brand = trimText(b.brand, 80);
+      if ("note" in b) patch.note = trimText(b.note, 500);
+      if ("price" in b) patch.price = b.price == null || b.price === "" ? null : toPrice(b.price) ?? null;
+      if ("claimed" in b) {
+        patch.claimed = !!b.claimed;
+        patch.claimed_by = b.claimed ? trimText(b.claimedBy, 40) : null;
+      }
+      if (patch.title) patch.status = "full";
+      const { data, error } = await db.from("wb_items").update(patch).eq("id", b.itemId).eq("list_id", list.id).select(ITEM_COLS).maybeSingle();
+      if (error) throw error;
+      if (!data) throw new ApiError(404, "E_NOT_FOUND", "That item is gone.");
+      return { item: data };
+    }
+
+    case "delete_item": {
+      const list = await listByPin(cleanPin(b.pin));
+      const { error } = await db.from("wb_items").delete().eq("id", b.itemId).eq("list_id", list.id);
+      if (error) throw error;
+      return { ok: true };
+    }
+
+    case "latest_gifts": {
+      if ((await setting("show_latest_gifts_feed")) === "false") return { enabled: false, gifts: [] };
+      const { data, error } = await db.from("wb_latest_gifts")
+        .select("id,title,price,image_url,merchant,product_url,affiliate_url,added_at")
+        .not("image_url", "is", null).order("added_at", { ascending: false }).limit(20);
+      if (error) throw error;
+      return { enabled: true, gifts: data ?? [] };
+    }
+
+    default:
+      throw new ApiError(400, "E_BAD_ACTION", "Unknown action.");
+  }
+}
+
+if (import.meta.main) {
+  Deno.serve(async (req) => {
+    if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+    try {
+      if (req.method === "GET") return json(await handle("health", {}, req));
+      const body = await req.json().catch(() => ({}));
+      return json(await handle(String(body.action ?? ""), body, req));
+    } catch (e) {
+      if (e instanceof ApiError) return json({ error: e.message, code: e.code }, e.status);
+      console.error(e);
+      return json({ error: "Couldn't do that right now. Try again.", code: "E_UNKNOWN" }, 500);
+    }
+  });
+}

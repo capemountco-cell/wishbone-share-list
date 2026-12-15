@@ -1,0 +1,7 @@
+*.xcodeproj/
+Wishbone/Info.plist
+build/
+DerivedData/
+Payload/
+*.ipa
+*.log
