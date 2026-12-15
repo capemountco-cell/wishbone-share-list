@@ -15,6 +15,8 @@ struct WishItem: Codable, Identifiable, Hashable {
     var brand: String?
     var price: Double?
     var imageURL: String?
+    /// The person chose this photo with Change photo, so Refresh keeps it.
+    var imagePicked: Bool
     var status: ItemStatus
     var claimed: Bool
     var claimedBy: String?
@@ -25,6 +27,7 @@ struct WishItem: Codable, Identifiable, Hashable {
         case id, url, merchant, title, brand, price, status, claimed, note
         case affiliateURL = "affiliate_url"
         case imageURL = "image_url"
+        case imagePicked = "image_picked"
         case claimedBy = "claimed_by"
         case createdAt = "created_at"
     }
@@ -38,6 +41,7 @@ struct WishItem: Codable, Identifiable, Hashable {
         brand: String? = nil,
         price: Double? = nil,
         imageURL: String? = nil,
+        imagePicked: Bool = false,
         status: ItemStatus = .full,
         claimed: Bool = false,
         claimedBy: String? = nil,
@@ -52,6 +56,7 @@ struct WishItem: Codable, Identifiable, Hashable {
         self.brand = brand
         self.price = price
         self.imageURL = imageURL
+        self.imagePicked = imagePicked
         self.status = status
         self.claimed = claimed
         self.claimedBy = claimedBy
@@ -69,6 +74,7 @@ struct WishItem: Codable, Identifiable, Hashable {
         brand = try c.decodeIfPresent(String.self, forKey: .brand)
         price = c.flexibleDouble(.price)
         imageURL = try c.decodeIfPresent(String.self, forKey: .imageURL)
+        imagePicked = (try? c.decodeIfPresent(Bool.self, forKey: .imagePicked)) ?? false
         status = (try? c.decodeIfPresent(ItemStatus.self, forKey: .status)) ?? .full
         claimed = (try? c.decodeIfPresent(Bool.self, forKey: .claimed)) ?? false
         claimedBy = try c.decodeIfPresent(String.self, forKey: .claimedBy)
@@ -242,6 +248,17 @@ struct ItemEnvelope: Decodable {
     let item: WishItem
     let status: String?
     let updated: Bool?
+}
+
+/// One photo offered by Change photo.
+struct PhotoChoice: Decodable, Hashable, Identifiable {
+    let url: String
+    let source: String?
+    var id: String { url }
+}
+
+struct PhotosEnvelope: Decodable {
+    let photos: [PhotoChoice]
 }
 
 struct GiftsEnvelope: Decodable {

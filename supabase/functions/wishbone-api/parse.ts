@@ -213,3 +213,87 @@ export function slugQuery(url: string): string {
   }
   return best.length >= 2 ? best.join(" ").toLowerCase().slice(0, 120) : "";
 }
+
+// ───────────────────────── Matching Google Shopping results ─────────────────────────
+// Resale and marketplace sites list used items, often in other colours. Never take their photo for a new item.
+const RESALE = /ebay|poshmark|mercari|depop|thredup|vinted|therealreal|the real real|vestiaire|grailed|tradesy|facebook|etsy|amazon|walmart|aliexpress|temu|shein|wish\.com|kidizen|curtsy|rebag|fashionphile|swap\.com/i;
+
+/** "www.zara.com" / "Zara" / "ZARA US" → "zara". */
+export function storeKey(s: string): string {
+  return s.toLowerCase().replace(/^https?:\/\//, "").replace(/^(www|m|shop|us|en)\./, "").replace(/\.(com|co|net|org|shop|store)(\.[a-z]{2})?(\/.*)?$|\.[a-z]{2}(\/.*)?$/, "")
+    .replace(/\b(us|usa|uk|official|store|shop|online)\b/g, "").replace(/[^a-z0-9]/g, "");
+}
+
+/** Whether a Shopping result is sold by the store the link points at. */
+export function soldBy(result: { source?: unknown; link?: unknown; product_link?: unknown }, url: string): boolean {
+  const want = storeKey(new URL(url).hostname);
+  if (!want) return false;
+  const source = storeKey(String(result.source ?? ""));
+  if (source && (source === want || source.startsWith(want) || want.startsWith(source) && source.length >= 4)) return true;
+  for (const l of [result.link, result.product_link]) {
+    if (typeof l !== "string") continue;
+    try {
+      if (storeKey(new URL(l).hostname) === want) return true;
+    } catch { /* not a link */ }
+  }
+  return false;
+}
+
+/** Whether a result comes from a resale site or marketplace (unless the link itself is that site). */
+export function isResale(result: { source?: unknown }, url: string): boolean {
+  const src = String(result.source ?? "");
+  return RESALE.test(src) && !RESALE.test(new URL(url).hostname);
+}
+
+/** The Shopping result to trust for this link: only one from the same store. Otherwise none. */
+export function pickShoppingResult<T extends { source?: unknown; link?: unknown; product_link?: unknown }>(results: T[], url: string): T | undefined {
+  return results.find((r) => soldBy(r, url));
+}
+
+/** Photo choices for "Change photo": the store's own first, then others, never resale; no repeats. */
+export function rankPhotos(
+  candidates: { url?: unknown; source?: unknown; link?: unknown; product_link?: unknown; from: string }[],
+  pageUrl: string,
+  limit = 24,
+): { url: string; source: string }[] {
+  const seen = new Set<string>();
+  const codes = productCodes(pageUrl);
+  const scored: { url: string; source: string; score: number; i: number }[] = [];
+  candidates.forEach((c, i) => {
+    if (typeof c.url !== "string" || !/^https:\/\//.test(c.url) || c.url.length > 2000) return;
+    if (BAD_IMG.test(c.url) || isResale(c, pageUrl)) return;
+    const key = c.url.replace(/[?#].*$/, "");
+    if (seen.has(key)) return;
+    seen.add(key);
+    const own = c.from === "page" || soldBy(c, pageUrl);
+    // A photo named after the product number in the link is almost surely this product.
+    const exact = codes.some((code) => c.url!.toString().includes(code));
+    scored.push({ url: c.url, source: own ? merchantFrom(pageUrl) : String(c.source ?? "").slice(0, 60) || "Web", score: (own ? 1 : 0) + (exact ? 2 : 0), i });
+  });
+  scored.sort((a, b) => b.score - a.score || a.i - b.i);
+  return scored.slice(0, limit).map(({ url, source }) => ({ url, source }));
+}
+
+/** Every product photo a page names: og:image tags and JSON-LD "image" values. */
+export function pageImages(html: string, base: string): string[] {
+  const out: string[] = [];
+  for (const m of html.matchAll(/<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["'][^>]*>/gi)) {
+    const c = m[0].match(/content=["']([^"']+)["']/i)?.[1];
+    if (c) out.push(absolutize(decode(c), base));
+  }
+  for (const m of html.matchAll(/"image"\s*:\s*(\[[^\]]*\]|"[^"]+")/g)) {
+    try {
+      const v = JSON.parse(m[1]);
+      for (const x of Array.isArray(v) ? v : [v]) {
+        const u = typeof x === "string" ? x : typeof x?.url === "string" ? x.url : undefined;
+        if (u) out.push(absolutize(u, base));
+      }
+    } catch { /* not JSON */ }
+  }
+  return [...new Set(out)].filter((u) => !BAD_IMG.test(u));
+}
+
+/** Product numbers in a link: zara.com/…-p03332110.html → ["03332110"]. */
+export function productCodes(url: string): string[] {
+  return [...new URL(url).pathname.matchAll(/(?:^|[^0-9])(\d{6,14})(?=[^0-9]|$)/g)].map((m) => m[1]);
+}

@@ -39,6 +39,13 @@ struct ItemPatch {
         return p
     }
 
+    /// A photo the person picked (nil removes the photo).
+    static func photo(_ url: String?) -> ItemPatch {
+        var p = ItemPatch()
+        p.fields["imageUrl"] = url ?? NSNull()
+        return p
+    }
+
     static func claim(_ claimed: Bool, by name: String?) -> ItemPatch {
         var p = ItemPatch()
         p.fields["claimed"] = claimed
@@ -145,6 +152,13 @@ final class APIClient: @unchecked Sendable {
 
     func deleteItem(pin: String, itemID: String) async throws {
         let _: OKEnvelope = try await call("delete_item", ["pin": pin, "itemId": itemID])
+    }
+
+    /// Photo choices for a product: the store's own first. Nothing is saved.
+    func photos(url: String, title: String?) async throws -> PhotosEnvelope {
+        var params: [String: Any] = ["url": url]
+        if let title, !title.isEmpty { params["title"] = title }
+        return try await call("photos", params, timeout: 40)
     }
 
     func latestGifts() async throws -> GiftsEnvelope {

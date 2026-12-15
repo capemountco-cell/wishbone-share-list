@@ -3,7 +3,8 @@
 // Optional secret: SERPAPI_API_KEY (or SERPAPI_KEY), used when a store blocks direct reads.
 import { createClient } from "npm:@supabase/supabase-js@2.75.1";
 import {
-  ApiError, affiliate, decode, fetchHtml, merchantFrom, slugQuery, normalizeUrl, parseHtml, type Product, shopify, toPrice,
+  ApiError, affiliate, decode, fetchHtml, merchantFrom, pageImages, pickShoppingResult, rankPhotos, slugQuery, normalizeUrl,
+  parseHtml, type Product, shopify, toPrice,
 } from "./parse.ts";
 
 const cors = {
@@ -11,7 +12,7 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
 };
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -45,25 +46,29 @@ async function serpGet(params: Record<string, string>, key: string): Promise<any
   }
 }
 
-// For stores that block direct reads (Target, Etsy, Walmart…): find the product on Google Shopping by the
-// name in its link, preferring a result sold by the same store.
+// The product name to search for: from the link, or (for links like /dp/ASIN) what Google calls the page.
+async function searchName(url: string, key: string): Promise<string> {
+  const query = slugQuery(url);
+  if (query) return query;
+  const g = await serpGet({ engine: "google", q: url, num: "3", gl: "us", hl: "en" }, key);
+  const hit = g?.organic_results?.find((o: any) => typeof o?.link === "string" && o.link.includes(new URL(url).hostname.replace(/^www\./, "")))
+    ?? g?.organic_results?.[0];
+  return hit?.title ? decode(String(hit.title)).replace(/\s*[|:–-]\s*[^|:–-]{2,40}$/, "") : "";
+}
+
+// For stores that block direct reads (Zara, Target, Etsy, Walmart…): find the product on Google Shopping by the
+// name in its link. Only a result sold by the same store is trusted: another seller's photo is often a different
+// colour or a used item. With no such result the gift keeps just its name, and the app shows a placeholder.
 async function serpApi(url: string, key: string): Promise<Product> {
   const merchant = merchantFrom(url).toLowerCase();
-  let query = slugQuery(url);
-  if (!query) {
-    // No readable name in the link (e.g. /dp/ASIN): ask Google what the page is called.
-    const g = await serpGet({ engine: "google", q: url, num: "3", gl: "us", hl: "en" }, key);
-    const hit = g?.organic_results?.find((o: any) => typeof o?.link === "string" && o.link.includes(new URL(url).hostname.replace(/^www\./, "")))
-      ?? g?.organic_results?.[0];
-    query = hit?.title ? decode(String(hit.title)).replace(/\s*[|:–-]\s*[^|:–-]{2,40}$/, "") : "";
-    if (!query) return {};
-  }
+  const query = await searchName(url, key);
+  if (!query) return {};
   const d = await serpGet({ engine: "google_shopping", q: `${query} ${merchant}`.trim(), gl: "us", hl: "en", num: "10" }, key);
   const results: any[] = d?.shopping_results ?? [];
-  if (!results.length) return { title: titleCase(query) };
-  const p = results.find((r) => String(r.source ?? "").toLowerCase().includes(merchant)) ?? results[0];
+  const p = pickShoppingResult(results, url);
+  if (!p) return { title: titleCase(query) };
   return {
-    title: p.title ? decode(String(p.title)) : titleCase(query),
+    title: decode(String(p.title ?? "")).trim() || titleCase(query),
     brand: undefined,
     price: typeof p.extracted_price === "number" ? p.extracted_price : toPrice(p.price),
     imageUrl: p.thumbnail ?? p.serpapi_thumbnail,
@@ -92,7 +97,12 @@ async function lookup(url: string): Promise<{ product: Product; adapter: string 
     const s = await serpApi(url, key);
     if (s.title || s.imageUrl) {
       return {
-        product: { title: parsed.title ?? s.title, brand: parsed.brand ?? s.brand, price: parsed.price ?? s.price, imageUrl: parsed.imageUrl ?? s.imageUrl },
+        product: {
+          title: parsed.title?.trim() || s.title?.trim() || undefined,
+          brand: parsed.brand || s.brand,
+          price: parsed.price ?? s.price,
+          imageUrl: parsed.imageUrl || s.imageUrl,
+        },
         adapter: parsed.title || parsed.imageUrl ? "html+serpapi" : "serpapi",
       };
     }
@@ -100,8 +110,38 @@ async function lookup(url: string): Promise<{ product: Product; adapter: string 
   return { product: parsed, adapter: html ? "html" : "none" };
 }
 
+// Photo choices for one product: the store page's own photos, then Google Images from the same store,
+// then Google Shopping and wider image results. Resale sites are left out.
+async function photos(url: string, title: string | undefined): Promise<{ url: string; source: string }[]> {
+  const key = serpKey();
+  const host = new URL(url).hostname.replace(/^www\./, "");
+  const merchant = merchantFrom(url);
+  const page = fetchHtml(url, 6000).then((html) => {
+    if (!html) return [] as string[];
+    const main = parseHtml(html, url).imageUrl;
+    return [...(main ? [main] : []), ...pageImages(html, url)];
+  });
+  const name = title?.trim() || (key ? await searchName(url, key) : slugQuery(url));
+  const searches: Promise<any>[] = key && name
+    ? [
+      serpGet({ engine: "google_images", q: `${name} site:${host}`, gl: "us", hl: "en" }, key),
+      serpGet({ engine: "google_shopping", q: `${name} ${merchant}`, gl: "us", hl: "en", num: "20" }, key),
+      serpGet({ engine: "google_images", q: `${name} ${merchant}`, gl: "us", hl: "en" }, key),
+    ]
+    : [];
+  const [own, sameSite, shopping, wide] = await Promise.all([page, ...searches]);
+  const candidates: { url?: unknown; source?: unknown; link?: unknown; product_link?: unknown; from: string }[] = [];
+  for (const u of own ?? []) candidates.push({ url: u, from: "page" });
+  for (const r of sameSite?.images_results ?? []) candidates.push({ url: r.original, source: r.source ?? merchant, link: r.link, from: "images" });
+  for (const r of shopping?.shopping_results ?? []) {
+    candidates.push({ url: r.thumbnail ?? r.serpapi_thumbnail, source: r.source, link: r.link, product_link: r.product_link, from: "shopping" });
+  }
+  for (const r of wide?.images_results ?? []) candidates.push({ url: r.original, source: r.source, link: r.link, from: "images" });
+  return rankPhotos(candidates, url);
+}
+
 // ───────────────────────── Data helpers ─────────────────────────
-const ITEM_COLS = "id,list_id,url,affiliate_url,merchant,title,brand,price,image_url,status,claimed,claimed_by,note,created_at,updated_at";
+const ITEM_COLS = "id,list_id,url,affiliate_url,merchant,title,brand,price,image_url,image_picked,status,claimed,claimed_by,note,created_at,updated_at";
 const LIST_COLS = "id,pin,name,created_at,updated_at";
 
 function cleanPin(pin: unknown): string {
@@ -216,6 +256,15 @@ async function handle(action: string, b: any, req: Request): Promise<unknown> {
       return { status: p.status, adapterUsed: p.adapter, item: p.item };
     }
 
+    case "photos": {
+      // Photo choices for "Change photo". Reads only; nothing is stored.
+      let url: string;
+      try { url = normalizeUrl(String(b.url ?? "")); } catch {
+        throw new ApiError(400, "E_URL_INVALID", "That doesn't look like a product link.");
+      }
+      return { photos: await photos(url, trimText(b.title, 200) ?? undefined) };
+    }
+
     case "publish_list": {
       // Turns on sharing for a device list: copies it to the server and returns its PIN + an owner token.
       const name = trimText(b.name, 60);
@@ -234,7 +283,7 @@ async function handle(action: string, b: any, req: Request): Promise<unknown> {
         const rows = items.filter((it: any) => typeof it?.url === "string").map((it: any) => ({
           list_id: list.id, url: String(it.url).slice(0, 2000), affiliate_url: trimText(it.affiliate_url, 2000),
           merchant: trimText(it.merchant, 80), title: trimText(it.title, 200), brand: trimText(it.brand, 80),
-          price: toPrice(it.price) ?? null, image_url: trimText(it.image_url, 2000),
+          price: toPrice(it.price) ?? null, image_url: trimText(it.image_url, 2000), image_picked: it.image_picked === true,
           status: it.status === "partial" ? "partial" : "full", claimed: !!it.claimed,
           claimed_by: it.claimed ? trimText(it.claimed_by, 40) : null, note: trimText(it.note, 500),
           created_at: typeof it.created_at === "string" ? it.created_at : new Date().toISOString(),
@@ -286,7 +335,8 @@ async function handle(action: string, b: any, req: Request): Promise<unknown> {
       if (product.title) patch.title = product.title;
       if (product.brand) patch.brand = product.brand;
       if (product.price) patch.price = product.price;
-      if (product.imageUrl) patch.image_url = product.imageUrl;
+      // A photo the person picked themselves is kept.
+      if (product.imageUrl && !cur.image_picked) patch.image_url = product.imageUrl;
       if (product.title || product.imageUrl || cur.title || cur.image_url) patch.status = "full";
       const { data, error } = await db.from("wb_items").update(patch).eq("id", cur.id).select(ITEM_COLS).single();
       if (error) throw error;
@@ -303,6 +353,12 @@ async function handle(action: string, b: any, req: Request): Promise<unknown> {
       if ("claimed" in b) {
         patch.claimed = !!b.claimed;
         patch.claimed_by = b.claimed ? trimText(b.claimedBy, 40) : null;
+      }
+      if ("imageUrl" in b) {
+        const img = b.imageUrl == null || b.imageUrl === "" ? null : trimText(b.imageUrl, 2000);
+        if (img && !/^https:\/\/[^\s]+$/.test(img)) throw new ApiError(400, "E_BAD_IMAGE", "That photo link doesn't work.");
+        patch.image_url = img;
+        patch.image_picked = true;
       }
       if (patch.title) patch.status = "full";
       const { data, error } = await db.from("wb_items").update(patch).eq("id", b.itemId).eq("list_id", list.id).select(ITEM_COLS).maybeSingle();

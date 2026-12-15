@@ -96,6 +96,7 @@ struct ItemDetailSheet: View {
     @State private var confirmDelete = false
     @State private var reminder: ReminderPlan?
     @State private var editingReminder = false
+    @State private var changingPhoto = false
 
     var body: some View {
         let list = store.list(listID)
@@ -122,10 +123,26 @@ struct ItemDetailSheet: View {
                 .padding(.bottom, -12)
 
                 HStack(alignment: .center, spacing: 16) {
-                    ProductImage(urlString: item.imageURL)
-                        .frame(width: 120, height: 150)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .accessibilityHidden(true)
+                    Button {
+                        changingPhoto = true
+                    } label: {
+                        ProductImage(urlString: item.imageURL)
+                            .frame(width: 120, height: 150)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(alignment: .bottom) {
+                                Label("Change", systemImage: "photo.on.rectangle")
+                                    .font(.wb(.caption, .black))
+                                    .foregroundStyle(Theme.text)
+                                    .padding(.horizontal, 10)
+                                    .frame(minHeight: 30)
+                                    .background(.white.opacity(0.94), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1.5))
+                                    .padding(.bottom, 8)
+                            }
+                    }
+                    .buttonStyle(CardPressStyle())
+                    .accessibilityLabel("Change photo")
+                    .accessibilityHint("Pick a photo that matches the colour you want")
                     VStack(alignment: .leading, spacing: 6) {
                         Text([item.displayBrand, URL(string: item.url)?.host?.replacingOccurrences(of: "www.", with: "")].compactMap { $0 }.uniqued().joined(separator: " · "))
                             .font(.wb(.subheadline, .heavy))
@@ -234,6 +251,9 @@ struct ItemDetailSheet: View {
             }
         }
         .task(id: item.id) { await loadReminder() }
+        .sheet(isPresented: $changingPhoto) {
+            PhotoPickerSheet(listID: listID, item: item)
+        }
         .sheet(isPresented: $editingReminder) {
             ReminderSheet(item: item, existing: reminder) { plan in
                 setReminder(plan, for: item)

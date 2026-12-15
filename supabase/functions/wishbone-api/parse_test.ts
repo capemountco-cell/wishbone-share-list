@@ -79,3 +79,75 @@ Deno.test("slugQuery reads the product name from a link", () => {
   assertEquals(slugQuery("https://www.etsy.com/listing/1234567890/personalized-leather-wallet"), "personalized leather wallet");
   assertEquals(slugQuery("https://www.amazon.com/dp/B0D1XD1ZV3"), "");
 });
+
+import { isResale, pageImages, pickShoppingResult, productCodes, rankPhotos, soldBy, storeKey } from "./parse.ts";
+
+Deno.test("storeKey reduces hosts and seller names to the same key", () => {
+  assertEquals(storeKey("www.zara.com"), "zara");
+  assertEquals(storeKey("ZARA US"), "zara");
+  assertEquals(storeKey("www2.hm.com".replace("www2.", "")), "hm");
+  assertEquals(storeKey("H&M"), "hm");
+  assertEquals(storeKey("Nordstrom"), "nordstrom");
+});
+
+Deno.test("soldBy matches the store by seller name or link", () => {
+  const url = "https://www.zara.com/us/en/ribbed-knit-sweater-p03332110.html";
+  assertEquals(soldBy({ source: "Zara" }, url), true);
+  assertEquals(soldBy({ source: "ZARA US" }, url), true);
+  assertEquals(soldBy({ source: "Shopping site", link: "https://www.zara.com/us/en/x.html" }, url), true);
+  assertEquals(soldBy({ source: "eBay" }, url), false);
+  assertEquals(soldBy({ source: "Poshmark" }, url), false);
+  assertEquals(soldBy({ source: "Old Navy" }, "https://oldnavy.gap.com/browse/product.do?pid=1"), true);
+});
+
+Deno.test("pickShoppingResult takes only the same store, never the first stranger", () => {
+  const url = "https://www.zara.com/us/en/ribbed-knit-sweater-p03332110.html";
+  const results = [{ source: "eBay", thumbnail: "a" }, { source: "Poshmark", thumbnail: "b" }];
+  assertEquals(pickShoppingResult(results, url), undefined);
+  const withZara = [...results, { source: "Zara", thumbnail: "z" }];
+  assertEquals(pickShoppingResult(withZara, url)?.thumbnail, "z");
+});
+
+Deno.test("isResale flags resale sites unless the link is that site", () => {
+  assertEquals(isResale({ source: "Poshmark" }, "https://www.zara.com/x"), true);
+  assertEquals(isResale({ source: "eBay - seller123" }, "https://www.zara.com/x"), true);
+  assertEquals(isResale({ source: "eBay" }, "https://www.ebay.com/itm/1"), false);
+  assertEquals(isResale({ source: "Nordstrom" }, "https://www.zara.com/x"), false);
+});
+
+Deno.test("rankPhotos puts the store's own photos first, drops resale and repeats", () => {
+  const url = "https://www.zara.com/us/en/sweater-p1.html";
+  const out = rankPhotos([
+    { url: "https://img.example.com/other.jpg", source: "Nordstrom", from: "shopping" },
+    { url: "https://img.ebay.com/used.jpg", source: "eBay", from: "shopping" },
+    { url: "https://static.zara.net/photos/1.jpg?ts=1", from: "page" },
+    { url: "https://static.zara.net/photos/1.jpg?ts=2", from: "page" },
+    { url: "https://static.zara.net/photos/2.jpg", source: "Zara", from: "images" },
+    { url: "http://insecure.example.com/a.jpg", source: "Zara", from: "images" },
+    { url: "https://static.zara.net/logo.png", from: "page" },
+  ], url);
+  assertEquals(out.map((p) => p.url), [
+    "https://static.zara.net/photos/1.jpg?ts=1",
+    "https://static.zara.net/photos/2.jpg",
+    "https://img.example.com/other.jpg",
+  ]);
+  assertEquals(out[0].source, "Zara");
+  assertEquals(out[2].source, "Nordstrom");
+});
+
+Deno.test("pageImages collects og:image and JSON-LD images", () => {
+  const html = `<meta property="og:image" content="https://cdn.shop.com/a.jpg">
+    <script type="application/ld+json">{"@type":"Product","image":["https://cdn.shop.com/b.jpg","/c.jpg"]}</script>
+    <meta property="og:image" content="https://cdn.shop.com/logo.png">`;
+  assertEquals(pageImages(html, "https://shop.com/p/1"), ["https://cdn.shop.com/a.jpg", "https://cdn.shop.com/b.jpg", "https://shop.com/c.jpg"]);
+});
+
+Deno.test("productCodes finds the product number and photos with it rank first", () => {
+  const url = "https://www.zara.com/us/en/ribbed-knit-sweater-p03332110.html";
+  assertEquals(productCodes(url), ["03332110"]);
+  const out = rankPhotos([
+    { url: "https://static.zara.net/a/09325301110-p.jpg", from: "page" },
+    { url: "https://static.zara.net/a/03332110800-p.jpg", source: "Zara", from: "images" },
+  ], url);
+  assertEquals(out[0].url, "https://static.zara.net/a/03332110800-p.jpg");
+});

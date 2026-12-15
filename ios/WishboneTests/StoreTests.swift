@@ -164,6 +164,56 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(MockServer.calls.count, callsBefore, "Local edits never call the server")
     }
 
+    func testPickedPhotoSurvivesRefresh() async throws {
+        let store = makeStore()
+        let list = store.createList(name: "Mine")
+        MockServer.handler = { _, _ in (200, ["status": "full", "item": StoreTests.itemJSON()]) }
+        try await store.addItem(to: list.id, text: "https://shop.test/p/1")
+        let item = try XCTUnwrap(store.list(list.id)?.items.first)
+        XCTAssertFalse(item.imagePicked)
+
+        let calls = MockServer.calls.count
+        try await store.setPhoto("https://shop.test/right-colour.jpg", itemID: item.id, in: list.id)
+        XCTAssertEqual(MockServer.calls.count, calls, "a device list changes its photo without the server")
+        XCTAssertEqual(makeStore().list(list.id)?.items.first?.imageURL, "https://shop.test/right-colour.jpg", "saved to disk")
+
+        try await store.refreshItem(item.id, in: list.id)
+        let after = try XCTUnwrap(store.list(list.id)?.items.first)
+        XCTAssertEqual(after.imageURL, "https://shop.test/right-colour.jpg", "Refresh keeps the photo the person picked")
+        XCTAssertTrue(after.imagePicked)
+    }
+
+    func testPickPhotoOnSharedListAndLoadChoices() async throws {
+        MockServer.handler = { action, body in
+            switch action {
+            case "open_list":
+                return (200, ["list": ["id": "r9", "pin": "123456", "name": "Mom's List"], "items": [StoreTests.itemJSON()]])
+            case "update_item":
+                XCTAssertEqual(body["imageUrl"] as? String, "https://shop.test/b.jpg")
+                var item = StoreTests.itemJSON()
+                item["image_url"] = "https://shop.test/b.jpg"
+                item["image_picked"] = true
+                return (200, ["item": item])
+            case "photos":
+                XCTAssertEqual(body["url"] as? String, "https://shop.test/p/1")
+                XCTAssertEqual(body["title"] as? String, "Scarf")
+                return (200, ["photos": [["url": "https://shop.test/a.jpg", "source": "Shop"], ["url": "https://shop.test/b.jpg", "source": "Shop"]]])
+            default:
+                XCTFail("Unexpected \(action)")
+                return (500, [:])
+            }
+        }
+        let store = makeStore()
+        let id = try await store.openShared(pin: "123456")
+        let choices = try await store.api.photos(url: "https://shop.test/p/1", title: "Scarf").photos
+        XCTAssertEqual(choices.map(\.url), ["https://shop.test/a.jpg", "https://shop.test/b.jpg"])
+
+        try await store.setPhoto(choices[1].url, itemID: "srv-1", in: id)
+        let item = try XCTUnwrap(store.list(id)?.items.first)
+        XCTAssertEqual(item.imageURL, "https://shop.test/b.jpg")
+        XCTAssertTrue(item.imagePicked)
+    }
+
     func testStartSharingThenStopSharing() async throws {
         MockServer.handler = { action, body in
             switch action {

@@ -277,6 +277,21 @@ final class WishlistStore {
         }
     }
 
+    /// Uses a photo the person picked (nil for no photo). Refresh won't replace it.
+    func setPhoto(_ url: String?, itemID: String, in id: UUID) async throws {
+        guard let list = list(id) else { return }
+        if let share = list.share {
+            let env = try await api.updateItem(pin: share.pin, itemID: itemID, patch: .photo(url))
+            replace(env.item, in: id)
+        } else {
+            update(id) { l in
+                guard let i = l.items.firstIndex(where: { $0.id == itemID }) else { return }
+                l.items[i].imageURL = url
+                l.items[i].imagePicked = true
+            }
+        }
+    }
+
     func setClaimed(_ claimed: Bool, itemID: String, in id: UUID) async throws {
         guard let list = list(id) else { return }
         let name = claimName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -307,7 +322,7 @@ final class WishlistStore {
         if let v = found.title { merged.title = v }
         if let v = found.brand { merged.brand = v }
         if let v = found.price { merged.price = v }
-        if let v = found.imageURL { merged.imageURL = v }
+        if let v = found.imageURL, !item.imagePicked { merged.imageURL = v }
         if let v = found.affiliateURL { merged.affiliateURL = v }
         if let v = found.merchant { merged.merchant = v }
         if merged.title != nil || merged.imageURL != nil { merged.status = .full }
