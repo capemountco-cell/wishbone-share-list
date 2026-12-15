@@ -108,11 +108,15 @@ struct PinEntrySheet: View {
     @State private var error: String?
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Open a friend's list")
-                    .font(.wb(.title2, .black))
-                    .foregroundStyle(Theme.text)
+        VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center) {
+                    Text("Open a friend's list")
+                        .font(.wb(.title2, .black))
+                        .foregroundStyle(Theme.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    CloseButton { dismiss() }
+                }
                 Text("Type the 6-digit PIN they sent you.")
                     .font(.wb(.body, .semibold))
                     .foregroundStyle(Theme.muted)
@@ -140,13 +144,12 @@ struct PinEntrySheet: View {
                     .buttonStyle(PrimaryButtonStyle(height: 50))
                     .disabled(pin.count != WishLogic.pinLength || busy)
                 }
-            }
-            .padding(18)
-            .padding(.top, 8)
-            CloseButton { dismiss() }
-                .padding(4)
         }
-        .presentationDetents([.height(400)])
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
         .presentationCornerRadius(Theme.dialogRadius)
         .scrollBounceBehavior(.basedOnSize)
         .presentationBackground(.white)

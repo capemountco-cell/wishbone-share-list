@@ -107,7 +107,7 @@ struct ItemDetailSheet: View {
                 Button("Close") { dismiss() }.buttonStyle(.chunkyWhite)
             }
             .padding(24)
-            .presentationDetents([.medium])
+            .presentationDetents([.large])
         }
     }
 
@@ -334,7 +334,7 @@ struct EditItemSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .tint(Theme.primary)
     }
 

@@ -181,7 +181,7 @@ struct ChooseListSheet: View {
             Button("Cancel", role: .cancel) {}
             Button("Create") { onPick(store.createList(name: newName).id) }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(Theme.dialogRadius)
         .scrollBounceBehavior(.basedOnSize)
