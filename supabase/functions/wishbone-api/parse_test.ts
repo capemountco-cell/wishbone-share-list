@@ -80,7 +80,7 @@ Deno.test("slugQuery reads the product name from a link", () => {
   assertEquals(slugQuery("https://www.amazon.com/dp/B0D1XD1ZV3"), "");
 });
 
-import { isResale, pageImages, pickShoppingResult, productCodes, rankPhotos, soldBy, storeKey } from "./parse.ts";
+import { isResale, isShoppingThumb, pageImages, pickShoppingResult, productCodes, rankPhotos, soldBy, storeKey } from "./parse.ts";
 
 Deno.test("storeKey reduces hosts and seller names to the same key", () => {
   assertEquals(storeKey("www.zara.com"), "zara");
@@ -150,4 +150,10 @@ Deno.test("productCodes finds the product number and photos with it rank first",
     { url: "https://static.zara.net/a/03332110800-p.jpg", source: "Zara", from: "images" },
   ], url);
   assertEquals(out[0].url, "https://static.zara.net/a/03332110800-p.jpg");
+});
+
+Deno.test("isShoppingThumb spots photos from the Shopping fallback", () => {
+  assertEquals(isShoppingThumb("https://encrypted-tbn2.gstatic.com/shopping?q=tbn:ANd9Gc"), true);
+  assertEquals(isShoppingThumb("https://static.zara.net/photos/1.jpg"), false);
+  assertEquals(isShoppingThumb(null), false);
 });

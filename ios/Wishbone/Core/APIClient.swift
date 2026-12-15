@@ -139,8 +139,10 @@ final class APIClient: @unchecked Sendable {
         try await call("add_item", ["pin": pin, "url": url, "shareToFeed": shareToFeed], timeout: 40)
     }
 
-    func refreshItem(pin: String, itemID: String) async throws -> ItemEnvelope {
-        try await call("refresh_item", ["pin": pin, "itemId": itemID], timeout: 40)
+    func refreshItem(pin: String, itemID: String, recheckPhoto: Bool = false) async throws -> ItemEnvelope {
+        var params: [String: Any] = ["pin": pin, "itemId": itemID]
+        if recheckPhoto { params["recheckPhoto"] = true }
+        return try await call("refresh_item", params, timeout: 40)
     }
 
     func updateItem(pin: String, itemID: String, patch: ItemPatch) async throws -> ItemEnvelope {

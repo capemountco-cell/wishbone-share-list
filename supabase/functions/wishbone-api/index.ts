@@ -3,7 +3,7 @@
 // Optional secret: SERPAPI_API_KEY (or SERPAPI_KEY), used when a store blocks direct reads.
 import { createClient } from "npm:@supabase/supabase-js@2.75.1";
 import {
-  ApiError, affiliate, decode, fetchHtml, merchantFrom, pageImages, pickShoppingResult, rankPhotos, slugQuery, normalizeUrl,
+  ApiError, affiliate, decode, fetchHtml, isShoppingThumb, merchantFrom, pageImages, pickShoppingResult, rankPhotos, slugQuery, normalizeUrl,
   parseHtml, type Product, shopify, toPrice,
 } from "./parse.ts";
 
@@ -12,7 +12,7 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
 };
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -94,7 +94,10 @@ async function lookup(url: string): Promise<{ product: Product; adapter: string 
   // The store blocked us or gave too little: fill the gaps from SerpAPI.
   const key = serpKey();
   if (key) {
-    const s = await serpApi(url, key);
+    const s = (await cached(`serp:${url}`, 72, async () => {
+      const p = await serpApi(url, key);
+      return p.title || p.imageUrl ? p : undefined;
+    })) ?? {};
     if (s.title || s.imageUrl) {
       return {
         product: {
@@ -112,6 +115,25 @@ async function lookup(url: string): Promise<{ product: Product; adapter: string 
 
 // Photo choices for one product: the store page's own photos, then Google Images from the same store,
 // then Google Shopping and wider image results. Resale sites are left out.
+// SerpAPI answers are cached so the same product never costs twice in a row.
+async function cached<T>(key: string, maxAgeHours: number, make: () => Promise<T | undefined>): Promise<T | undefined> {
+  const since = new Date(Date.now() - maxAgeHours * 3600_000).toISOString();
+  const { data } = await db.from("wb_serp_cache").select("value").eq("key", key).gte("created_at", since).maybeSingle();
+  if (data) return data.value as T;
+  const value = await make();
+  if (value !== undefined) {
+    await db.from("wb_serp_cache").upsert({ key, value, created_at: new Date().toISOString() }).then(() => {}, () => {});
+  }
+  return value;
+}
+
+type Candidate = { url?: unknown; source?: unknown; link?: unknown; product_link?: unknown; from: string };
+
+// Enough of the store's own photos to choose from; wider searches only run when there are fewer.
+const ENOUGH_OWN = 9;
+
+// Photo choices for one product: the store page's own photos and same-site Google Images first. Google Shopping
+// and wider image results are searched only when those give too few. Resale sites are left out.
 async function photos(url: string, title: string | undefined): Promise<{ url: string; source: string }[]> {
   const key = serpKey();
   const host = new URL(url).hostname.replace(/^www\./, "");
@@ -122,21 +144,27 @@ async function photos(url: string, title: string | undefined): Promise<{ url: st
     return [...(main ? [main] : []), ...pageImages(html, url)];
   });
   const name = title?.trim() || (key ? await searchName(url, key) : slugQuery(url));
-  const searches: Promise<any>[] = key && name
-    ? [
-      serpGet({ engine: "google_images", q: `${name} site:${host}`, gl: "us", hl: "en" }, key),
-      serpGet({ engine: "google_shopping", q: `${name} ${merchant}`, gl: "us", hl: "en", num: "20" }, key),
-      serpGet({ engine: "google_images", q: `${name} ${merchant}`, gl: "us", hl: "en" }, key),
-    ]
-    : [];
-  const [own, sameSite, shopping, wide] = await Promise.all([page, ...searches]);
-  const candidates: { url?: unknown; source?: unknown; link?: unknown; product_link?: unknown; from: string }[] = [];
-  for (const u of own ?? []) candidates.push({ url: u, from: "page" });
-  for (const r of sameSite?.images_results ?? []) candidates.push({ url: r.original, source: r.source ?? merchant, link: r.link, from: "images" });
-  for (const r of shopping?.shopping_results ?? []) {
-    candidates.push({ url: r.thumbnail ?? r.serpapi_thumbnail, source: r.source, link: r.link, product_link: r.product_link, from: "shopping" });
+  const candidates: Candidate[] = [];
+  const add = (list: Candidate[]) => candidates.push(...list);
+  const ownCount = () => rankPhotos(candidates, url).filter((p) => p.source === merchant).length;
+
+  const sameSite = key && name
+    ? serpGet({ engine: "google_images", q: `${name} site:${host}`, gl: "us", hl: "en" }, key)
+    : Promise.resolve(undefined);
+  const [own, site] = await Promise.all([page, sameSite]);
+  add(own.map((u) => ({ url: u, from: "page" })));
+  add((site?.images_results ?? []).map((r: any) => ({ url: r.original, source: r.source ?? merchant, link: r.link, from: "images" })));
+
+  if (key && name && ownCount() < ENOUGH_OWN) {
+    const shopping = await serpGet({ engine: "google_shopping", q: `${name} ${merchant}`, gl: "us", hl: "en", num: "20" }, key);
+    add((shopping?.shopping_results ?? []).map((r: any) => ({
+      url: r.thumbnail ?? r.serpapi_thumbnail, source: r.source, link: r.link, product_link: r.product_link, from: "shopping",
+    })));
   }
-  for (const r of wide?.images_results ?? []) candidates.push({ url: r.original, source: r.source, link: r.link, from: "images" });
+  if (key && name && ownCount() < ENOUGH_OWN) {
+    const wide = await serpGet({ engine: "google_images", q: `${name} ${merchant}`, gl: "us", hl: "en" }, key);
+    add((wide?.images_results ?? []).map((r: any) => ({ url: r.original, source: r.source, link: r.link, from: "images" })));
+  }
   return rankPhotos(candidates, url);
 }
 
@@ -262,7 +290,12 @@ async function handle(action: string, b: any, req: Request): Promise<unknown> {
       try { url = normalizeUrl(String(b.url ?? "")); } catch {
         throw new ApiError(400, "E_URL_INVALID", "That doesn't look like a product link.");
       }
-      return { photos: await photos(url, trimText(b.title, 200) ?? undefined) };
+      const title = trimText(b.title, 200) ?? undefined;
+      const found = await cached(`photos:${url}|${title ?? ""}`, 24 * 7, async () => {
+        const list = await photos(url, title);
+        return list.length ? list : undefined; // an empty answer is tried again next time
+      });
+      return { photos: found ?? [] };
     }
 
     case "publish_list": {
@@ -337,6 +370,9 @@ async function handle(action: string, b: any, req: Request): Promise<unknown> {
       if (product.price) patch.price = product.price;
       // A photo the person picked themselves is kept.
       if (product.imageUrl && !cur.image_picked) patch.image_url = product.imageUrl;
+      // Rechecking a photo from the old Shopping fallback: with no same-store photo now, show none rather than
+      // another seller's.
+      if (b.recheckPhoto === true && !cur.image_picked && isShoppingThumb(cur.image_url)) patch.image_url = product.imageUrl ?? null;
       if (product.title || product.imageUrl || cur.title || cur.image_url) patch.status = "full";
       const { data, error } = await db.from("wb_items").update(patch).eq("id", cur.id).select(ITEM_COLS).single();
       if (error) throw error;

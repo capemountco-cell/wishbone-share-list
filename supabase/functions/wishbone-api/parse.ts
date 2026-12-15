@@ -297,3 +297,8 @@ export function pageImages(html: string, base: string): string[] {
 export function productCodes(url: string): string[] {
   return [...new URL(url).pathname.matchAll(/(?:^|[^0-9])(\d{6,14})(?=[^0-9]|$)/g)].map((m) => m[1]);
 }
+
+/** A Google Shopping thumbnail: what the SerpAPI fallback saves as a photo. */
+export function isShoppingThumb(url: unknown): boolean {
+  return typeof url === "string" && /^https:\/\/encrypted-tbn\d\.gstatic\.com\/shopping\b/.test(url);
+}

@@ -60,6 +60,12 @@ struct RootView: View {
             if phase == .active { receive([]) }
         }
         .task { receive([]) }
+        .task {
+            let fixed = await store.recheckFallbackPhotos()
+            if fixed > 0 {
+                store.show(fixed == 1 ? "Updated 1 photo to match its store" : "Updated \(fixed) photos to match their stores", .success)
+            }
+        }
         .onChange(of: ReminderRouter.shared.target, initial: true) { _, target in
             // A tapped reminder opens its list; ListView then opens the gift.
             guard let target else { return }

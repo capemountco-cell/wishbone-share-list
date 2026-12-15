@@ -277,6 +277,44 @@ final class WishlistStore {
         }
     }
 
+    static let photoRecheckKey = "wb.photoRecheck.v1"
+
+    /// Gifts saved before 1.7 may show another seller's photo (often the wrong colour). Looks each one up again,
+    /// once, keeping only a photo from the same store, or none. Photos the person picked are left alone.
+    /// Returns how many photos changed.
+    @discardableResult
+    func recheckFallbackPhotos() async -> Int {
+        guard !defaults.bool(forKey: Self.photoRecheckKey) else { return 0 }
+        let todo = lists.flatMap { list in
+            list.items.filter { !$0.imagePicked && WishLogic.isShoppingThumb($0.imageURL) }.map { (list.id, $0) }
+        }
+        var changed = 0
+        var failed = false
+        for (listID, item) in todo {
+            guard let list = list(listID), list.items.contains(where: { $0.id == item.id }) else { continue }
+            do {
+                if let share = list.share {
+                    let env = try await api.refreshItem(pin: share.pin, itemID: item.id, recheckPhoto: true)
+                    if env.item.imageURL != item.imageURL { changed += 1 }
+                    replace(env.item, in: listID)
+                } else {
+                    let found = try await api.preview(url: item.url, shareToFeed: false).item
+                    guard let current = self.list(listID)?.items.first(where: { $0.id == item.id }), !current.imagePicked else { continue }
+                    if found.imageURL != current.imageURL { changed += 1 }
+                    update(listID, touch: false) { l in
+                        guard let i = l.items.firstIndex(where: { $0.id == item.id }) else { return }
+                        l.items[i].imageURL = found.imageURL
+                        if (l.items[i].title ?? "").isEmpty, let t = found.title, !t.isEmpty { l.items[i].title = t }
+                    }
+                }
+            } catch {
+                failed = true // offline or the server is busy: try again next launch
+            }
+        }
+        if !failed { defaults.set(true, forKey: Self.photoRecheckKey) }
+        return changed
+    }
+
     /// Uses a photo the person picked (nil for no photo). Refresh won't replace it.
     func setPhoto(_ url: String?, itemID: String, in id: UUID) async throws {
         guard let list = list(id) else { return }

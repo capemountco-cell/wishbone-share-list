@@ -183,6 +183,77 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(after.imagePicked)
     }
 
+    func testOldFallbackPhotosAreRecheckedOnce() async throws {
+        let thumb = "https://encrypted-tbn2.gstatic.com/shopping?q=tbn:old"
+        var serverImage: Any = "https://static.zara.test/right.jpg"
+        var adding = true
+        MockServer.handler = { action, body in
+            if !adding, action == "preview", body["url"] as? String == "https://www.zara.test/p/1" {
+                var item = StoreTests.itemJSON(url: "https://www.zara.test/p/1")
+                item["image_url"] = serverImage
+                return (200, ["status": "full", "item": item])
+            }
+            var item = StoreTests.itemJSON(url: body["url"] as? String ?? "")
+            item["image_url"] = thumb
+            return (200, ["status": "full", "item": item])
+        }
+        let store = makeStore()
+        let list = store.createList(name: "Clothes")
+        try await store.addItem(to: list.id, text: "https://www.zara.test/p/1")
+        try await store.addItem(to: list.id, text: "https://www.zara.test/p/2")
+        let picked = try XCTUnwrap(store.list(list.id)?.items.first { $0.url.hasSuffix("/p/2") })
+        try await store.setPhoto(thumb, itemID: picked.id, in: list.id)
+        adding = false
+
+        let calls = MockServer.calls.count
+        let changed = await store.recheckFallbackPhotos()
+        XCTAssertEqual(changed, 1)
+        XCTAssertEqual(MockServer.calls.count, calls + 1, "only the photo nobody picked is looked up")
+        let items = try XCTUnwrap(store.list(list.id)?.items)
+        XCTAssertEqual(items.first { $0.url.hasSuffix("/p/1") }?.imageURL, "https://static.zara.test/right.jpg")
+        XCTAssertEqual(items.first { $0.url.hasSuffix("/p/2") }?.imageURL, thumb, "a picked photo is kept")
+
+        // Done once: a later launch doesn't search again.
+        serverImage = NSNull()
+        let again = await makeStore().recheckFallbackPhotos()
+        XCTAssertEqual(again, 0)
+        XCTAssertEqual(MockServer.calls.count, calls + 1)
+    }
+
+    func testRecheckWithNoSameStorePhotoShowsNoneAndRetriesWhenOffline() async throws {
+        let thumb = "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:other-seller"
+        var offline = true
+        MockServer.handler = { action, _ in
+            var item = StoreTests.itemJSON()
+            if action == "add_item" || MockServer.calls.count <= 1 {
+                item["image_url"] = thumb
+                return (200, ["status": "full", "item": item])
+            }
+            if offline { throw URLError(.notConnectedToInternet) }
+            item["image_url"] = NSNull()
+            return (200, ["status": "full", "item": item])
+        }
+        let store = makeStore()
+        let list = store.createList(name: "Clothes")
+        try await store.addItem(to: list.id, text: "https://shop.test/p/1")
+        XCTAssertEqual(store.list(list.id)?.items.first?.imageURL, thumb)
+
+        let whileOffline = await store.recheckFallbackPhotos()
+        XCTAssertEqual(whileOffline, 0)
+        XCTAssertEqual(store.list(list.id)?.items.first?.imageURL, thumb, "unchanged while offline")
+
+        offline = false
+        let online = await store.recheckFallbackPhotos()
+        XCTAssertEqual(online, 1, "tried again on the next launch")
+        XCTAssertNil(store.list(list.id)?.items.first?.imageURL, "the gift icon instead of another seller's photo")
+    }
+
+    func testShoppingThumbDetection() async {
+        XCTAssertTrue(WishLogic.isShoppingThumb("https://encrypted-tbn2.gstatic.com/shopping?q=tbn:x"))
+        XCTAssertFalse(WishLogic.isShoppingThumb("https://static.zara.net/photos/1.jpg"))
+        XCTAssertFalse(WishLogic.isShoppingThumb(nil))
+    }
+
     func testPickPhotoOnSharedListAndLoadChoices() async throws {
         MockServer.handler = { action, body in
             switch action {

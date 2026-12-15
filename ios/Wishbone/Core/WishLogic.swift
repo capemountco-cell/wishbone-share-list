@@ -231,6 +231,14 @@ enum WishLogic {
     }
 }
 
+extension WishLogic {
+    /// A Google Shopping thumbnail: what the server's fallback used to save, sometimes from another seller.
+    static func isShoppingThumb(_ url: String?) -> Bool {
+        guard let url, let host = URL(string: url)?.host else { return false }
+        return host.hasPrefix("encrypted-tbn") && host.hasSuffix(".gstatic.com") && url.contains("/shopping")
+    }
+}
+
 extension WishItem {
     var displayBrand: String {
         WishLogic.cleanBrand(brand) ?? WishLogic.cleanBrand(merchant) ?? WishLogic.merchant(from: url) ?? "Unknown"
