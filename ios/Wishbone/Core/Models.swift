@@ -89,19 +89,25 @@ struct ShareInfo: Codable, Hashable {
 
 /// What a wishlist is for. Sets its colour and icon, and suggests a name.
 enum Occasion: String, Codable, CaseIterable, Identifiable, Hashable {
-    case birthday, holidays, wedding, baby, home, me, general
+    case birthday, holidays, wedding, pets, home, me, general
 
     var id: String { rawValue }
 
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        // "baby" was the fourth choice before Pets took its place.
+        self = raw == "baby" ? .pets : (Occasion(rawValue: raw) ?? .general)
+    }
+
     /// The choices offered when making a list ("general" is for older lists).
-    static let choices: [Occasion] = [.birthday, .holidays, .wedding, .baby, .home, .me]
+    static let choices: [Occasion] = [.birthday, .holidays, .wedding, .pets, .home, .me]
 
     var label: String {
         switch self {
         case .birthday: return "Birthday"
         case .holidays: return "Holidays"
         case .wedding: return "Wedding"
-        case .baby: return "New baby"
+        case .pets: return "Pets"
         case .home: return "New home"
         case .me: return "Just me"
         case .general: return "Wishlist"
@@ -113,7 +119,7 @@ enum Occasion: String, Codable, CaseIterable, Identifiable, Hashable {
         case .birthday: return "My birthday"
         case .holidays: return "Holiday wishlist"
         case .wedding: return "Our wedding"
-        case .baby: return "Baby wishlist"
+        case .pets: return "Pet wishlist"
         case .home: return "Home wishlist"
         case .me: return "Things I want"
         case .general: return "My wishlist"

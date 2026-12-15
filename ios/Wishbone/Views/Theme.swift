@@ -71,7 +71,7 @@ extension Occasion {
         case .birthday: return "birthday.cake"
         case .holidays: return "gift"
         case .wedding: return "heart"
-        case .baby: return "star"
+        case .pets: return "pawprint.fill"
         case .home: return "house"
         case .me: return "person"
         case .general: return "gift"
@@ -83,7 +83,7 @@ extension Occasion {
         case .birthday, .general: return Theme.pinkTint
         case .holidays: return Theme.mintTint
         case .wedding: return Theme.grapeTint
-        case .baby: return Theme.skyTint
+        case .pets: return Theme.skyTint
         case .home: return Theme.sunTint
         case .me: return Theme.sandTint
         }
@@ -94,7 +94,7 @@ extension Occasion {
         case .birthday, .general: return Theme.pinkInk
         case .holidays: return Theme.mintInk
         case .wedding: return Theme.grapeInk
-        case .baby: return Theme.skyInk
+        case .pets: return Theme.skyInk
         case .home: return Theme.sunInk
         case .me: return Theme.sandInk
         }

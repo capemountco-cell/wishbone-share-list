@@ -110,3 +110,12 @@ final class OccasionTests: XCTestCase {
         for o in Occasion.allCases { XCTAssertFalse(o.label.isEmpty) }
     }
 }
+
+final class PetsOccasionTests: XCTestCase {
+    func testPetsReplacesNewBabyAndOldListsMoveOver() throws {
+        XCTAssertTrue(Occasion.choices.contains(.pets))
+        XCTAssertEqual(Occasion.pets.label, "Pets")
+        let old = Data(#"["baby", "wedding", "something-new"]"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode([Occasion].self, from: old), [.pets, .wedding, .general])
+    }
+}
