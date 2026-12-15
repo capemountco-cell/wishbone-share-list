@@ -1,64 +1,41 @@
 import SwiftUI
 
+enum HomeTab: Hashable {
+    case lists, friends
+}
+
 struct HomeView: View {
     @Environment(WishlistStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var path: [UUID]
+    @State private var tab: HomeTab = .lists
     @State private var showCreate = false
     @State private var showSettings = false
     @State private var showPin = false
     @State private var browser: IdentifiableURL?
     @State private var listToDelete: Wishlist?
 
+    private var myLists: [Wishlist] { store.sortedLists.filter(\.isOwnedHere) }
+    private var friendLists: [Wishlist] { store.sortedLists.filter { !$0.isOwnedHere } }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                if store.lists.isEmpty {
-                    emptyState
-                } else {
-                    ForEach(store.sortedLists) { list in
-                        NavigationLink(value: list.id) {
-                            ListCard(list: list)
-                        }
-                        .buttonStyle(CardPressStyle())
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                listToDelete = list
-                            } label: {
-                                Label("Delete List", systemImage: "trash")
-                            }
-                        }
-                        .transition(.scale(scale: 0.95).combined(with: .opacity))
-                    }
-                }
-
-                Button {
-                    showCreate = true
-                } label: {
-                    Label("New wishlist", systemImage: "plus")
-                }
-                .buttonStyle(.chunky)
-                .padding(.top, 4)
-
-                friendButton
-
-                if store.giftsEnabled && !store.gifts.isEmpty {
-                    giftIdeas
-                }
+        Group {
+            switch tab {
+            case .lists: listsTab
+            case .friends: friendsTab
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 40)
-            .frame(maxWidth: Theme.maxContentWidth)
-            .frame(maxWidth: .infinity)
-            .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.8), value: store.lists.map(\.id))
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            BottomBar(tab: $tab) { showCreate = true }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showCreate) {
             CreateListSheet { name, occasion in
                 let list = store.createList(name: name, occasion: occasion)
                 showCreate = false
+                tab = .lists
                 Haptics.success()
                 path.append(list.id)
             }
@@ -72,6 +49,7 @@ struct HomeView: View {
         .sheet(isPresented: $showPin) {
             PinEntrySheet { id in
                 showPin = false
+                tab = .friends
                 path = [id]
             }
         }
@@ -81,7 +59,7 @@ struct HomeView: View {
             titleVisibility: .visible,
             presenting: listToDelete
         ) { list in
-            Button(list.share?.isOwner == true ? "Delete and Stop Sharing" : "Delete", role: .destructive) {
+            Button(list.share?.isOwner == true ? "Delete and stop sharing" : (list.isOwnedHere ? "Delete" : "Remove"), role: .destructive) {
                 Task { await store.deleteList(list.id) }
             }
         } message: { list in
@@ -93,15 +71,60 @@ struct HomeView: View {
         .task { await store.loadGifts() }
     }
 
+    // MARK: Tabs
+
+    private var listsTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header(kicker: greeting, title: "Your wishlists")
+                if myLists.isEmpty {
+                    emptyState
+                } else {
+                    ForEach(myLists) { list in listLink(list) }
+                }
+                if store.giftsEnabled && !store.gifts.isEmpty {
+                    giftIdeas
+                }
+            }
+            .modifier(TabContent(reduceMotion: reduceMotion, ids: myLists.map(\.id)))
+        }
+    }
+
+    private var friendsTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header(kicker: "Lists people shared with you", title: "Friends")
+                ForEach(friendLists) { list in listLink(list) }
+                pinCard
+            }
+            .modifier(TabContent(reduceMotion: reduceMotion, ids: friendLists.map(\.id)))
+        }
+    }
+
+    private func listLink(_ list: Wishlist) -> some View {
+        NavigationLink(value: list.id) {
+            ListCard(list: list)
+        }
+        .buttonStyle(CardPressStyle())
+        .contextMenu {
+            Button(role: .destructive) {
+                listToDelete = list
+            } label: {
+                Label(list.isOwnedHere ? "Delete list" : "Remove from this iPhone", systemImage: "trash")
+            }
+        }
+        .transition(.scale(scale: 0.95).combined(with: .opacity))
+    }
+
     // MARK: Header
 
-    private var header: some View {
+    private func header(kicker: String, title: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(greeting)
+                Text(kicker)
                     .font(.wb(.subheadline, .bold))
                     .foregroundStyle(Theme.muted)
-                Text("Your wishlists")
+                Text(title)
                     .font(.wb(.largeTitle, .black))
                     .foregroundStyle(Theme.text)
                     .accessibilityAddTraits(.isHeader)
@@ -112,6 +135,27 @@ struct HomeView: View {
             }
         }
         .padding(.top, 12)
+    }
+
+    private var pinCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(friendLists.isEmpty ? "Got a PIN from a friend?" : "Got another PIN?")
+                .font(.wb(.title3, .black))
+                .foregroundStyle(Theme.blueEdge)
+            Text("Type it in to see their list and claim a gift, so nobody buys it twice.")
+                .font(.wb(.body, .bold))
+                .foregroundStyle(Color(hex: 0x1F4E7A))
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                showPin = true
+            } label: {
+                Label("Open a friend's list", systemImage: "number")
+            }
+            .buttonStyle(ChunkyButtonStyle(fill: Theme.blue, edge: Theme.blueEdge))
+        }
+        .padding(20)
+        .background(Theme.skyTint, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.top, friendLists.isEmpty ? 0 : 8)
     }
 
     private var greeting: String {
@@ -129,7 +173,7 @@ struct HomeView: View {
             Text("Make your first wishlist")
                 .font(.wb(.title2, .black))
                 .foregroundStyle(Theme.text)
-            Text("Paste links from any shop. Everything stays on this iPhone, no account needed.")
+            Text("Tap New list below, then paste links from any shop. Everything stays on this iPhone, no account needed.")
                 .font(.wb(.body, .semibold))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
@@ -138,33 +182,6 @@ struct HomeView: View {
         .padding(.vertical, 28)
         .padding(.horizontal, 16)
         .wbCard(radius: 24)
-    }
-
-    private var friendButton: some View {
-        Button {
-            showPin = true
-        } label: {
-            HStack(spacing: 14) {
-                IconBadge(systemImage: "person.2", tint: Theme.skyTint, ink: Theme.skyInk, size: 42)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Open a friend's list")
-                        .font(.wb(.body, .heavy))
-                        .foregroundStyle(Theme.text)
-                    Text("Got a 6-digit PIN? Enter it here.")
-                        .font(.wb(.subheadline, .semibold))
-                        .foregroundStyle(Theme.muted)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .frame(minHeight: 68)
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                    .strokeBorder(Theme.edge, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(CardPressStyle())
     }
 
     // MARK: Gift ideas
@@ -206,6 +223,94 @@ struct HomeView: View {
             .padding(.horizontal, -20)
         }
         .padding(.top, 8)
+    }
+}
+
+/// Shared padding and width for both tabs.
+private struct TabContent: ViewModifier {
+    let reduceMotion: Bool
+    let ids: [UUID]
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+            .frame(maxWidth: Theme.maxContentWidth)
+            .frame(maxWidth: .infinity)
+            .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.8), value: ids)
+    }
+}
+
+/// The bar stuck to the bottom of Home: Lists, a raised New list button, Friends.
+struct BottomBar: View {
+    @Binding var tab: HomeTab
+    let onNew: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            tabButton(.lists, "Lists", "gift", tint: Theme.pinkTint, ink: Theme.primaryInk)
+            newButton
+            tabButton(.friends, "Friends", "person.2", tint: Theme.skyTint, ink: Theme.skyInk)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+        .frame(maxWidth: Theme.maxContentWidth)
+        .frame(maxWidth: .infinity)
+        .background(
+            Color.white
+                .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 2) }
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+
+    private func tabButton(_ value: HomeTab, _ title: String, _ symbol: String, tint: Color, ink: Color) -> some View {
+        let on = tab == value
+        return Button {
+            guard !on else { return }
+            Haptics.tap()
+            tab = value
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: on ? symbol + ".fill" : symbol)
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .frame(width: 60, height: 34)
+                    .background(on ? tint : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Text(title)
+                    .font(.wb(.caption, .black))
+            }
+            .foregroundStyle(on ? ink : Theme.muted)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
+    }
+
+    private var newButton: some View {
+        VStack(spacing: 4) {
+            Button(action: onNew) {
+                Image(systemName: "plus")
+                    .font(.system(size: 24, weight: .black))
+                    .frame(width: 26, height: 30)
+            }
+            .buttonStyle(ChunkyButtonStyle(height: 60, radius: 22, depth: 6, fullWidth: false))
+            .frame(width: 64)
+            .background(
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Color.white)
+                    .padding(-5)
+            )
+            .accessibilityLabel("New wishlist")
+            Text("New list")
+                .font(.wb(.caption, .black))
+                .foregroundStyle(Theme.primaryInk)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
+        .offset(y: -26)
+        .padding(.bottom, -26)
     }
 }
 
