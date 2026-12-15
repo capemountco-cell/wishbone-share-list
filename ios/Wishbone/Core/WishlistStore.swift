@@ -31,6 +31,10 @@ final class WishlistStore {
     @ObservationIgnored let api: APIClient
     @ObservationIgnored private let fileURL: URL
     @ObservationIgnored private let defaults: UserDefaults
+    /// Shared with the share extension: the store publishes list names there and picks up shared links.
+    @ObservationIgnored var inbox: ShareInbox? {
+        didSet { publishSummaries() }
+    }
 
     enum Keys {
         static let claimName = "wb.claimName"
@@ -50,7 +54,9 @@ final class WishlistStore {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Wishbone", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return WishlistStore(api: APIClient(), fileURL: dir.appendingPathComponent("lists.json"))
+        let store = WishlistStore(api: APIClient(), fileURL: dir.appendingPathComponent("lists.json"))
+        store.inbox = ShareInbox.shared()
+        return store
     }
 
     // MARK: Reading
@@ -354,11 +360,42 @@ final class WishlistStore {
         do {
             let data = try WBJSON.encoder.encode(lists)
             try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            publishSummaries()
         } catch {
             #if DEBUG
             print("Wishbone: could not save lists: \(error)")
             #endif
         }
+    }
+
+    /// Lets the share sheet offer the lists by name.
+    private func publishSummaries() {
+        inbox?.writeLists(sortedLists.map(\.summary))
+    }
+
+    // MARK: Links from the share sheet
+
+    /// The list shared links should go into, or nil when the person needs to choose.
+    /// With no lists yet, one is created; with exactly one, it is used.
+    func importTarget(for pending: PendingImport) -> UUID? {
+        if let id = pending.listID, list(id) != nil { return id }
+        if lists.isEmpty { return createList(name: "").id }
+        if lists.count == 1 { return lists[0].id }
+        return nil
+    }
+
+    /// Imports links from the share sheet, skipping ones the list already has.
+    /// Returns how many were added and how many were already there.
+    @discardableResult
+    func receive(_ urls: [String], into id: UUID) async -> (added: Int, skipped: Int) {
+        let already = existingLinks(in: id, among: urls)
+        let fresh = urls.filter { !already.contains($0) }
+        var added = 0
+        await importLinks(fresh, into: id) { _, result in
+            if case .success = result { added += 1 }
+        }
+        inbox?.lastListID = id
+        return (added, urls.count - fresh.count)
     }
 
     static func load(from url: URL) -> [Wishlist] {

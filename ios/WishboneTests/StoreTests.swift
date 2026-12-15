@@ -306,3 +306,43 @@ final class InFlightCounter: @unchecked Sendable {
     func enter() { lock.lock(); current += 1; max = Swift.max(max, current); lock.unlock() }
     func leave() { lock.lock(); current -= 1; lock.unlock() }
 }
+
+extension StoreTests {
+    func testStorePublishesListsForShareSheet() async throws {
+        let store = makeStore()
+        let inbox = ShareInbox(directory: FileManager.default.temporaryDirectory.appendingPathComponent("inbox-\(UUID().uuidString)"))
+        store.inbox = inbox
+        let list = store.createList(name: "Holidays")
+        XCTAssertEqual(inbox.readLists().map(\.name), ["Holidays"])
+        XCTAssertEqual(inbox.readLists().first?.id, list.id)
+    }
+
+    func testImportTargetChoosesSensibly() async {
+        let store = makeStore()
+        // No lists yet: one is made.
+        let first = store.importTarget(for: PendingImport(urls: ["https://a.com/1"]))
+        XCTAssertNotNil(first)
+        XCTAssertEqual(store.lists.count, 1)
+        // One list: it's used.
+        XCTAssertEqual(store.importTarget(for: PendingImport(urls: ["https://a.com/1"])), first)
+        // Several lists: ask, unless the share sheet named one that still exists.
+        let second = store.createList(name: "Two")
+        XCTAssertNil(store.importTarget(for: PendingImport(urls: ["https://a.com/1"])))
+        XCTAssertEqual(store.importTarget(for: PendingImport(urls: ["https://a.com/1"], listID: second.id)), second.id)
+        XCTAssertNil(store.importTarget(for: PendingImport(urls: ["https://a.com/1"], listID: UUID())))
+    }
+
+    func testReceiveSkipsLinksAlreadyOnList() async throws {
+        MockServer.handler = { _, body in
+            (200, ["item": StoreTests.itemJSON(id: "x", url: body["url"] as? String ?? "")])
+        }
+        let store = makeStore()
+        let list = store.createList(name: "Gifts")
+        var result = await store.receive(["https://shop.test/p/1"], into: list.id)
+        XCTAssertEqual(result.added, 1)
+        result = await store.receive(["https://www.shop.test/p/1?utm_source=share", "https://shop.test/p/2"], into: list.id)
+        XCTAssertEqual(result.added, 1)
+        XCTAssertEqual(result.skipped, 1)
+        XCTAssertEqual(store.list(list.id)?.items.count, 2)
+    }
+}

@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
 targets:
@@ -16,6 +16,13 @@ targets:
     platform: iOS
     sources:
       - path: Wishbone
+    dependencies:
+      - target: WishboneShare
+    entitlements:
+      path: Wishbone/Wishbone.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.capemount.wishbone
     info:
       path: Wishbone/Info.plist
       properties:
@@ -46,6 +53,40 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_PREVIEWS: YES
+  WishboneShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: WishboneShare
+      - path: Wishbone/Core/Models.swift
+      - path: Wishbone/Core/WishLogic.swift
+      - path: Wishbone/Core/BatchImport.swift
+      - path: Wishbone/Core/ShareInbox.swift
+    entitlements:
+      path: WishboneShare/WishboneShare.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.capemount.wishbone
+    info:
+      path: WishboneShare/Info.plist
+      properties:
+        CFBundleDisplayName: Wishbone
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 20
+              NSExtensionActivationSupportsText: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.capemount.wishbone.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+        # Lets the extension reach the app through the responder chain to open it.
+        APPLICATION_EXTENSION_API_ONLY: NO
+        SKIP_INSTALL: YES
   WishboneTests:
     type: bundle.unit-test
     platform: iOS

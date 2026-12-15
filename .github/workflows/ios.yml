@@ -106,6 +106,13 @@ jobs:
           rm -rf Payload Wishbone.ipa
           mkdir Payload
           cp -R "$APP" Payload/
+          # The share extension must be inside the app.
+          test -d Payload/Wishbone.app/PlugIns/WishboneShare.appex
+          # Ad-hoc signature only to record the App Group entitlement; Sideloadly re-signs
+          # with your Apple ID and keeps it, so the app and its share sheet can share links.
+          codesign --force --sign - --timestamp=none --entitlements WishboneShare/WishboneShare.entitlements Payload/Wishbone.app/PlugIns/WishboneShare.appex
+          codesign --force --sign - --timestamp=none --entitlements Wishbone/Wishbone.entitlements Payload/Wishbone.app
+          codesign -d --entitlements - Payload/Wishbone.app 2>/dev/null | grep -i group || true
           zip -qry Wishbone.ipa Payload
           ls -lh Wishbone.ipa
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
