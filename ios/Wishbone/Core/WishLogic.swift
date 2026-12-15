@@ -15,6 +15,14 @@ enum SortOrder: String, CaseIterable, Identifiable {
         }
     }
 
+    var chipLabel: String {
+        switch self {
+        case .priceHighToLow: return "Priciest"
+        case .priceLowToHigh: return "Cheapest"
+        case .newest: return "Newest"
+        }
+    }
+
     var shortLabel: String {
         switch self {
         case .priceHighToLow: return "High to Low"
@@ -74,6 +82,24 @@ enum WishLogic {
             keep(url.absoluteString)
         }
         return found
+    }
+
+    /// A readable product name from a link, for stores that hide theirs:
+    /// ".../wool-blend-relaxed-fit-coat-p08281615.html" → "Wool blend relaxed fit coat".
+    static func titleFromURL(_ urlString: String) -> String? {
+        guard let comps = URLComponents(string: urlString) else { return nil }
+        let segments = comps.path.split(separator: "/").map(String.init)
+        guard let best = segments.max(by: { wordiness($0) < wordiness($1) }), wordiness(best) >= 2 else { return nil }
+        let decoded = (best.removingPercentEncoding ?? best)
+            .replacingOccurrences(of: #"\.(html?|php|aspx?)$"#, with: "", options: .regularExpression)
+        let words = decoded.split(whereSeparator: { "-_+ ".contains($0) }).map(String.init).filter { word in
+            let digits = word.filter(\.isNumber).count
+            // Drop product codes like "p08281615" or "A-87314565".
+            return !(digits >= 4 && digits * 2 >= word.count)
+        }
+        guard words.count >= 2 else { return nil }
+        let sentence = words.joined(separator: " ").lowercased()
+        return sentence.prefix(1).uppercased() + sentence.dropFirst()
     }
 
     /// How much a URL path segment looks like words ("stanley-quencher-40oz" > "A-87314565").
@@ -211,8 +237,13 @@ extension WishItem {
     }
 
     var displayTitle: String {
-        if let t = title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { return t }
-        return URL(string: url)?.host?.replacingOccurrences(of: "www.", with: "") ?? "Untitled Product"
+        if let t = title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty,
+           t.lowercased() != URL(string: url)?.host?.lowercased().replacingOccurrences(of: "www.", with: "") {
+            return t
+        }
+        return WishLogic.titleFromURL(url)
+            ?? URL(string: url)?.host?.replacingOccurrences(of: "www.", with: "")
+            ?? "Untitled product"
     }
 
     /// Affiliate link when there is one (Amazon), else the product link.

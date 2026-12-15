@@ -5,37 +5,93 @@ import UIKit
 
 struct CreateListSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let onCreate: (String) -> Void
-    @State private var name = ""
+    let onCreate: (String, Occasion) -> Void
+    @State private var occasion: Occasion = .birthday
+    @State private var name = Occasion.birthday.suggestedName
+    @State private var nameEdited = false
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Create A Wishlist")
-                    .font(.system(size: 24, weight: .bold))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text("New wishlist")
+                        .font(.wb(.title, .black))
+                        .foregroundStyle(Theme.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    CloseButton { dismiss() }
+                }
+
+                Text("What's it for?")
+                    .font(.wb(.headline, .heavy))
                     .foregroundStyle(Theme.text)
-                Text("Give your wishlist a name (optional)")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.muted)
-                Text("List Name")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.text)
-                    .padding(.top, 2)
-                BorderedField(placeholder: "My Wishlist", text: $name)
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(Occasion.choices) { option in
+                        occasionTile(option)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Name")
+                        .font(.wb(.headline, .heavy))
+                        .foregroundStyle(Theme.text)
+                    BorderedField(placeholder: "My wishlist", text: Binding(
+                        get: { name },
+                        set: { name = $0; nameEdited = true }
+                    ))
                     .submitLabel(.done)
-                    .onSubmit { onCreate(name) }
-                Button("Create") { onCreate(name) }
-                    .buttonStyle(PrimaryButtonStyle(height: 50))
-                    .padding(.top, 4)
+                    .onSubmit { onCreate(name, occasion) }
+                }
+
+                Button("Create wishlist") { onCreate(name, occasion) }
+                    .buttonStyle(.chunky)
+                    .padding(.top, 6)
+                Text("Saved on this iPhone. You can share it later.")
+                    .font(.wb(.subheadline, .semibold))
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity)
             }
-            .padding(18)
-            .padding(.top, 8)
-            CloseButton { dismiss() }
-                .padding(4)
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 24)
         }
-        .presentationDetents([.height(320)])
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
         .presentationCornerRadius(Theme.dialogRadius)
         .presentationBackground(.white)
+    }
+
+    private func occasionTile(_ option: Occasion) -> some View {
+        let on = option == occasion
+        return Button {
+            occasion = option
+            if !nameEdited { name = option.suggestedName }
+            Haptics.tap()
+        } label: {
+            VStack(spacing: 8) {
+                IconBadge(systemImage: option.symbol, tint: option.tint, ink: option.ink, size: 48)
+                Text(option.label)
+                    .font(.wb(.subheadline, .heavy))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 100)
+            .background(.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(on ? option.ink : Theme.border, lineWidth: on ? 3 : 2)
+            )
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? option.ink : Theme.edge).offset(y: 3))
+            .padding(.bottom, 3)
+            .scaleEffect(on ? 1.03 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: on)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(option.label)
+        .accessibilityAddTraits(on ? [.isSelected] : [])
     }
 }
 
@@ -53,11 +109,11 @@ struct PinEntrySheet: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Enter Your PIN")
-                    .font(.system(size: 24, weight: .bold))
+                Text("Open a friend's list")
+                    .font(.wb(.title2, .black))
                     .foregroundStyle(Theme.text)
-                Text("Enter the 6-digit PIN someone shared with you to open their wishlist.")
-                    .font(.system(size: 15))
+                Text("Type the 6-digit PIN they sent you.")
+                    .font(.wb(.body, .semibold))
                     .foregroundStyle(Theme.muted)
 
                 PinField(pin: $pin, onComplete: submit)
@@ -66,19 +122,19 @@ struct PinEntrySheet: View {
 
                 if let error {
                     Text(error)
-                        .font(.system(size: 14))
-                        .foregroundStyle(.red)
+                        .font(.wb(.subheadline, .bold))
+                        .foregroundStyle(Theme.danger)
                         .frame(maxWidth: .infinity)
                 }
 
                 HStack(spacing: 12) {
-                    Button("Back") { dismiss() }
+                    Button("Cancel") { dismiss() }
                         .buttonStyle(OutlineButtonStyle(height: 50))
                         .disabled(busy)
                     Button {
                         submit()
                     } label: {
-                        if busy { ProgressView().tint(.white) } else { Text("Access Wishlist") }
+                        if busy { ProgressView().tint(.white) } else { Text("Open list") }
                     }
                     .buttonStyle(PrimaryButtonStyle(height: 50))
                     .disabled(pin.count != WishLogic.pinLength || busy)
@@ -89,7 +145,7 @@ struct PinEntrySheet: View {
             CloseButton { dismiss() }
                 .padding(4)
         }
-        .presentationDetents([.height(380)])
+        .presentationDetents([.height(400)])
         .presentationCornerRadius(Theme.dialogRadius)
         .presentationBackground(.white)
     }
@@ -135,10 +191,12 @@ struct PinField: View {
                 ForEach(0..<WishLogic.pinLength, id: \.self) { i in
                     let filled = i < pin.count
                     let current = i == pin.count && focused
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(current ? Theme.primary : Theme.primary.opacity(0.4), lineWidth: current ? 2 : 1)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.inputFill))
-                        .frame(width: 46, height: 54)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(current ? Theme.primary : Theme.inputBorder, lineWidth: current ? 3 : 2)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(filled ? Theme.pinkTint : Theme.inputFill))
+                        .frame(width: 46, height: 56)
+                        .scaleEffect(current ? 1.06 : 1)
+                        .animation(.spring(response: 0.25, dampingFraction: 0.6), value: pin.count)
                         .overlay(
                             Circle()
                                 .fill(Theme.text)
@@ -175,8 +233,8 @@ struct ShareListSheet: View {
         ZStack(alignment: .topTrailing) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Share Your Wishlist")
-                        .font(.system(size: 24, weight: .bold))
+                    Text("Share your wishlist")
+                        .font(.wb(.title2, .black))
                         .foregroundStyle(Theme.text)
                         .padding(.trailing, 40)
                     if let list = store.list(listID) {
@@ -206,7 +264,7 @@ struct ShareListSheet: View {
     private func notShared(_ list: Wishlist) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("\"\(list.name)\" is saved only on this iPhone. Sharing is optional.")
-                .font(.system(size: 16))
+                .font(.wb(.body, .semibold))
                 .foregroundStyle(Theme.text)
             VStack(alignment: .leading, spacing: 12) {
                 benefit("number.square", "Get a 6-digit PIN and QR code for family and friends")
@@ -216,13 +274,13 @@ struct ShareListSheet: View {
             Button {
                 startSharing()
             } label: {
-                if busy { ProgressView().tint(.white) } else { Label("Turn On Sharing", systemImage: "person.2.fill") }
+                if busy { ProgressView().tint(.white) } else { Label("Turn on sharing", systemImage: "person.2.fill") }
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(busy)
             .padding(.top, 4)
             Text("You can stop sharing any time. That deletes the online copy.")
-                .font(.system(size: 13))
+                .font(.wb(.footnote, .semibold))
                 .foregroundStyle(Theme.muted)
         }
     }
@@ -231,10 +289,10 @@ struct ShareListSheet: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 18))
-                .foregroundStyle(Theme.primary)
+                .foregroundStyle(Theme.primaryInk)
                 .frame(width: 26)
             Text(text)
-                .font(.system(size: 15))
+                .font(.wb(.subheadline, .semibold))
                 .foregroundStyle(Theme.text)
         }
     }
@@ -243,7 +301,7 @@ struct ShareListSheet: View {
         let link = WishLogic.shareURL(pin: share.pin).absoluteString
         return VStack(alignment: .leading, spacing: 16) {
             Text(share.isOwner ? "Anyone with this PIN or QR code can view your wishlist" : "This list was shared with you")
-                .font(.system(size: 15))
+                .font(.wb(.subheadline, .semibold))
                 .foregroundStyle(Theme.muted)
 
             if let qr = QRCode.image(for: link) {
@@ -265,25 +323,25 @@ struct ShareListSheet: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("PIN")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.wb(.subheadline, .heavy))
                     .foregroundStyle(Theme.text)
                 HStack(spacing: 8) {
                     Text(share.pin)
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .font(.wb(.title2, .black))
                         .tracking(4)
                         .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).stroke(Theme.primary.opacity(0.4), lineWidth: 2))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).strokeBorder(Theme.inputBorder, lineWidth: 2))
                         .textSelection(.enabled)
                     copyButton(label: "Copy PIN", value: share.pin, what: "PIN")
                 }
             }
 
             ShareLink(item: WishLogic.shareMessage(listName: list.name, pin: share.pin)) {
-                Label("Send Invite", systemImage: "square.and.arrow.up")
+                Label("Send invite", systemImage: "square.and.arrow.up")
             }
-            .buttonStyle(PrimaryButtonStyle(height: 52))
+            .buttonStyle(ChunkyButtonStyle(fill: Theme.blue, edge: Theme.blueEdge))
             .padding(.top, 4)
 
             if share.isOwner {
@@ -292,7 +350,7 @@ struct ShareListSheet: View {
                 } label: {
                     if busy { ProgressView() } else { Text("Stop Sharing") }
                 }
-                .font(.system(size: 16, weight: .semibold))
+                .font(.wb(.body, .heavy))
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .disabled(busy)
             }
@@ -301,14 +359,14 @@ struct ShareListSheet: View {
 
     private func readOnlyField(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 15))
+            .font(.wb(.subheadline, .semibold))
             .foregroundStyle(Theme.text)
             .lineLimit(1)
             .truncationMode(.middle)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).stroke(Theme.primary.opacity(0.4), lineWidth: 2))
+            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).strokeBorder(Theme.inputBorder, lineWidth: 2))
             .textSelection(.enabled)
     }
 
@@ -323,11 +381,11 @@ struct ShareListSheet: View {
                 Image(systemName: copied == what ? "checkmark" : "doc.on.doc")
                 if let label { Text(label) }
             }
-            .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(Theme.primary)
+            .font(.wb(.subheadline, .heavy))
+            .foregroundStyle(Theme.primaryInk)
             .padding(.horizontal, label == nil ? 0 : 14)
             .frame(minWidth: 48, minHeight: 48)
-            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).stroke(Theme.primary.opacity(0.4), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).strokeBorder(Theme.inputBorder, lineWidth: 2))
         }
         .accessibilityLabel("Copy \(what)")
     }

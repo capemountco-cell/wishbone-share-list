@@ -1,154 +1,265 @@
 import SwiftUI
 import UIKit
 
+/// A gift on a list. Tap for details; touch and hold for quick actions.
 struct ProductCard: View {
     let item: WishItem
     let showsClaims: Bool
+    let onTap: () -> Void
     let onOpen: () -> Void
     let onClaim: () -> Void
     let onEdit: () -> Void
-    let onRefresh: () -> Void
     let onDelete: () -> Void
-
-    @State private var confirmDelete = false
 
     private var isClaimed: Bool { showsClaims && item.claimed }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .topTrailing) {
-                Button(action: onOpen) {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack(alignment: .topLeading) {
                     ProductImage(urlString: item.imageURL)
                         .aspectRatio(4 / 5, contentMode: .fit)
                         .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .opacity(isClaimed ? 0.6 : 1)
+                    if isClaimed {
+                        Tag(text: item.claimedBy.map { "Claimed by \($0)" } ?? "Claimed", systemImage: "checkmark",
+                            fill: Theme.success, ink: .white)
+                            .padding(8)
+                    } else if item.status == .partial {
+                        Tag(text: "Needs details", systemImage: "pencil", fill: Theme.sunTint, ink: Theme.sunInk)
+                            .padding(8)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open \(item.displayTitle)")
-
-                Menu {
-                    menuItems
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: 32, height: 32)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Options for \(item.displayTitle)")
-
-                if isClaimed {
-                    claimedBadge
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                        .padding(8)
-                        .allowsHitTesting(false)
-                }
-            }
-
-            Button(action: onOpen) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(item.displayBrand)
-                        .font(.system(size: 13))
+                        .font(.wb(.footnote, .heavy))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                     Text(item.displayTitle)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.wb(.subheadline, .heavy))
                         .foregroundStyle(Theme.text)
-                        .strikethrough(isClaimed, color: Theme.muted)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    if item.status == .partial {
-                        Text("Details missing · tap ••• to edit")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.muted)
+                    if let price = WishLogic.formatPrice(item.price) {
+                        Text(price)
+                            .font(.wb(.headline, .black))
+                            .foregroundStyle(Theme.primaryInk)
+                            .padding(.top, 1)
                     }
-                    if let note = item.note, !note.isEmpty {
-                        Text(note)
-                            .font(.system(size: 12))
+                }
+                .padding(.horizontal, 6)
+                .padding(.bottom, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(6)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .wbCard()
+        }
+        .buttonStyle(CardPressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityHint("Shows details and actions")
+        .contextMenu {
+            Button(action: onOpen) { Label("View in Store", systemImage: "cart") }
+            if showsClaims {
+                Button(action: onClaim) {
+                    Label(item.claimed ? "Unclaim" : "I'll Get This One", systemImage: item.claimed ? "arrow.uturn.backward" : "checkmark")
+                }
+            }
+            Button(action: onEdit) { Label("Edit", systemImage: "pencil") }
+            Button(role: .destructive, action: onDelete) { Label("Remove", systemImage: "trash") }
+        }
+    }
+
+    private var accessibilityText: String {
+        var parts = [item.displayTitle, item.displayBrand]
+        if let price = WishLogic.formatPrice(item.price) { parts.append(price) }
+        if isClaimed { parts.append("claimed") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// Everything you can do with one gift, as big friendly buttons.
+struct ItemDetailSheet: View {
+    let listID: UUID
+    let itemID: String
+    let onOpen: (WishItem) -> Void
+    let onClaim: (WishItem) -> Void
+    let onEdit: (WishItem) -> Void
+    let onRefresh: (WishItem) -> Void
+    let onDelete: (WishItem) -> Void
+
+    @Environment(WishlistStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmDelete = false
+    @State private var copied = false
+
+    var body: some View {
+        let list = store.list(listID)
+        if let item = list?.items.first(where: { $0.id == itemID }) {
+            content(item, showsClaims: list?.showsClaims ?? true, shared: list?.isShared ?? false)
+        } else {
+            VStack(spacing: 12) {
+                Text("This gift was removed.")
+                    .font(.wb(.headline, .heavy))
+                Button("Close") { dismiss() }.buttonStyle(.chunkyWhite)
+            }
+            .padding(24)
+            .presentationDetents([.medium])
+        }
+    }
+
+    private func content(_ item: WishItem, showsClaims: Bool, shared: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Spacer()
+                    CloseButton { dismiss() }
+                }
+                .padding(.bottom, -12)
+
+                HStack(alignment: .center, spacing: 16) {
+                    ProductImage(urlString: item.imageURL)
+                        .frame(width: 120, height: 150)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text([item.displayBrand, URL(string: item.url)?.host?.replacingOccurrences(of: "www.", with: "")].compactMap { $0 }.uniqued().joined(separator: " · "))
+                            .font(.wb(.subheadline, .heavy))
                             .foregroundStyle(Theme.muted)
-                            .lineLimit(2)
-                            .italic()
-                    }
-                    Spacer(minLength: 0)
-                    HStack(alignment: .center) {
+                            .lineLimit(1)
+                        Text(item.displayTitle)
+                            .font(.wb(.title3, .black))
+                            .foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
                         if let price = WishLogic.formatPrice(item.price) {
                             Text(price)
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(Theme.text)
+                                .font(.wb(.title2, .black))
+                                .foregroundStyle(Theme.primaryInk)
                         }
-                        Spacer(minLength: 0)
-                        Image(systemName: "arrow.up.right.square")
-                            .font(.system(size: 16))
-                            .foregroundStyle(Theme.muted)
-                            .frame(width: 28, height: 28)
                     }
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(CardPressStyle())
-        }
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).stroke(Theme.border))
-        .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
-        .opacity(isClaimed ? 0.75 : 1)
-        .contextMenu { menuItems }
-        .confirmationDialog("Delete this item?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive, action: onDelete)
-        }
-        .accessibilityElement(children: .contain)
-    }
 
-    private var claimedBadge: some View {
-        Label(item.claimedBy.map { "Claimed by \($0)" } ?? "Claimed", systemImage: "checkmark.seal.fill")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(Theme.success, in: Capsule())
-    }
-
-    @ViewBuilder
-    private var menuItems: some View {
-        Button(action: onOpen) {
-            Label("Open Product", systemImage: "safari")
-        }
-        if showsClaims {
-            Button(action: onClaim) {
-                if item.claimed {
-                    Label("Unclaim", systemImage: "arrow.uturn.backward")
-                } else {
-                    Label("Claim Gift", systemImage: "checkmark.seal")
+                if let note = item.note, !note.isEmpty {
+                    Label(note, systemImage: "text.quote")
+                        .font(.wb(.subheadline, .semibold))
+                        .foregroundStyle(Theme.outline)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                if item.status == .partial {
+                    Label("The store didn't share all the details. Tap Edit to fill them in, or Refresh to try again.", systemImage: "info.circle")
+                        .font(.wb(.subheadline, .semibold))
+                        .foregroundStyle(Theme.sunInk)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.sunTint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+
+                VStack(spacing: 10) {
+                    Button { onOpen(item) } label: {
+                        Label("View in store", systemImage: "cart")
+                    }
+                    .buttonStyle(.chunky)
+
+                    if showsClaims {
+                        if item.claimed {
+                            Button { onClaim(item) } label: {
+                                Label(item.claimedBy.map { "Claimed by \($0) · Undo" } ?? "Claimed · Undo", systemImage: "arrow.uturn.backward")
+                            }
+                            .buttonStyle(.chunkyWhite)
+                        } else {
+                            Button { onClaim(item) } label: {
+                                Label("I'll get this one", systemImage: "checkmark")
+                            }
+                            .buttonStyle(.chunkyGreen)
+                        }
+                        Text(shared ? "Claiming tells everyone with the list it's taken." : "Mark it once it's bought, so you can keep track.")
+                            .font(.wb(.subheadline, .semibold))
+                            .foregroundStyle(Theme.muted)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+
+                HStack(alignment: .top, spacing: 8) {
+                    action("Edit", "pencil", Theme.sunTint, Theme.sunInk) { onEdit(item) }
+                    action("Refresh", "arrow.clockwise", Theme.skyTint, Theme.skyInk) { onRefresh(item) }
+                    action(copied ? "Copied" : "Copy link", copied ? "checkmark" : "link", Theme.grapeTint, Theme.grapeInk) {
+                        UIPasteboard.general.string = item.openURL?.absoluteString ?? item.url
+                        Haptics.success()
+                        withAnimation { copied = true }
+                    }
+                    if let url = item.openURL {
+                        ShareLink(item: url, subject: Text(item.displayTitle)) {
+                            actionLabel("Share", "square.and.arrow.up", Theme.mintTint, Theme.mintInk)
+                        }
+                        .buttonStyle(CardPressStyle())
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.top, 4)
+
+                Button(role: .destructive) {
+                    confirmDelete = true
+                } label: {
+                    Label("Remove from list", systemImage: "trash")
+                        .font(.wb(.body, .heavy))
+                        .foregroundStyle(Theme.danger)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.pinkTint, lineWidth: 2))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(CardPressStyle())
+                .padding(.top, 8)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(Theme.dialogRadius)
+        .presentationBackground(.white)
+        .confirmationDialog("Remove this gift?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                dismiss()
+                onDelete(item)
             }
         }
-        Button(action: onEdit) {
-            Label("Edit Details", systemImage: "pencil")
+    }
+
+    private func action(_ title: String, _ icon: String, _ tint: Color, _ ink: Color, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            actionLabel(title, icon, tint, ink)
         }
-        Button(action: onRefresh) {
-            Label("Refresh Details", systemImage: "arrow.clockwise")
+        .buttonStyle(CardPressStyle())
+        .frame(maxWidth: .infinity)
+    }
+
+    private func actionLabel(_ title: String, _ icon: String, _ tint: Color, _ ink: Color) -> some View {
+        VStack(spacing: 8) {
+            IconBadge(systemImage: icon, tint: tint, ink: ink, size: 56)
+            Text(title)
+                .font(.wb(.subheadline, .heavy))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
-        Button {
-            UIPasteboard.general.string = item.openURL?.absoluteString ?? item.url
-        } label: {
-            Label("Copy Link", systemImage: "doc.on.doc")
-        }
-        if let url = item.openURL {
-            ShareLink(item: url, subject: Text(item.displayTitle)) {
-                Label("Share Product", systemImage: "square.and.arrow.up")
-            }
-        }
-        Divider()
-        Button(role: .destructive) {
-            confirmDelete = true
-        } label: {
-            Label("Delete", systemImage: "trash")
-        }
+        .frame(maxWidth: .infinity, minHeight: 88)
+        .contentShape(Rectangle())
+    }
+}
+
+private extension Array where Element == String {
+    /// Drops repeats, ignoring case ("Zara · zara.com" stays, "Zara · Zara" doesn't).
+    func uniqued() -> [String] {
+        var seen = Set<String>()
+        return filter { seen.insert($0.lowercased()).inserted }
     }
 }
 

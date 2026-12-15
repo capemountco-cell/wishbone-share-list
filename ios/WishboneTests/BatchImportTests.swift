@@ -69,3 +69,44 @@ final class BatchImportTests: XCTestCase {
         XCTAssertEqual(s.pending, 0)
     }
 }
+
+final class TitleFallbackTests: XCTestCase {
+    func testReadableTitleFromLink() {
+        XCTAssertEqual(WishLogic.titleFromURL("https://www.zara.com/us/en/wool-blend-relaxed-fit-coat-p08281615.html?v1=1"),
+                       "Wool blend relaxed fit coat")
+        XCTAssertEqual(WishLogic.titleFromURL("https://www.target.com/p/stanley-40oz-quencher/-/A-87314565"), "Stanley 40oz quencher")
+        XCTAssertNil(WishLogic.titleFromURL("https://www.amazon.com/dp/B0D1XD1ZV3"))
+    }
+
+    func testDisplayTitlePrefersRealTitleButNotTheDomain() {
+        var item = WishItem(url: "https://www.zara.com/us/en/leather-loafers-p12631820.html", status: .full)
+        XCTAssertEqual(item.displayTitle, "Leather loafers")
+        item.title = "zara.com"
+        XCTAssertEqual(item.displayTitle, "Leather loafers")
+        item.title = "Leather Loafers"
+        XCTAssertEqual(item.displayTitle, "Leather Loafers")
+        let bare = WishItem(url: "https://www.amazon.com/dp/B0D1XD1ZV3", status: .partial)
+        XCTAssertEqual(bare.displayTitle, "amazon.com")
+    }
+}
+
+final class OccasionTests: XCTestCase {
+    func testOccasionRoundTripsAndOlderListsDefaultToGeneral() throws {
+        let list = Wishlist(name: "Mia's birthday", occasion: .birthday)
+        let data = try JSONEncoder().encode(list)
+        XCTAssertEqual(try JSONDecoder().decode(Wishlist.self, from: data).occasion, .birthday)
+
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json.removeValue(forKey: "occasion")
+        let old = try JSONSerialization.data(withJSONObject: json)
+        let decoded = try JSONDecoder().decode(Wishlist.self, from: old)
+        XCTAssertEqual(decoded.occasion, .general)
+        XCTAssertEqual(decoded.name, "Mia's birthday")
+    }
+
+    func testChoicesHaveFriendlyNames() {
+        XCTAssertEqual(Occasion.choices.count, 6)
+        XCTAssertFalse(Occasion.choices.contains(.general))
+        for o in Occasion.allCases { XCTAssertFalse(o.label.isEmpty) }
+    }
+}

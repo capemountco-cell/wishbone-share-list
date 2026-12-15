@@ -81,8 +81,8 @@ final class WishlistStore {
     // MARK: Lists
 
     @discardableResult
-    func createList(name: String) -> Wishlist {
-        let list = Wishlist(name: Self.cleanName(name))
+    func createList(name: String, occasion: Occasion = .general) -> Wishlist {
+        let list = Wishlist(name: Self.cleanName(name), occasion: occasion)
         lists.insert(list, at: 0)
         save()
         return list

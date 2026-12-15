@@ -119,59 +119,70 @@ struct ChooseListSheet: View {
     @State private var creating = false
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(store.sortedLists) { list in
-                        Button {
-                            onPick(list.id)
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(list.name)
-                                        .font(.system(size: 16, weight: .medium))
-                                        .foregroundStyle(Theme.text)
-                                    Text(list.items.count == 1 ? "1 item" : "\(list.items.count) items")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(Theme.muted)
-                                }
-                                Spacer()
-                                if list.isShared {
-                                    Image(systemName: "person.2.fill")
-                                        .foregroundStyle(Theme.muted)
-                                        .accessibilityLabel("Shared")
-                                }
-                            }
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Add it to…")
+                            .font(.wb(.title2, .black))
+                            .foregroundStyle(Theme.text)
+                        Text(count == 1 ? "1 link ready to save" : "\(count) links ready to save")
+                            .font(.wb(.subheadline, .semibold))
+                            .foregroundStyle(Theme.muted)
                     }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    CloseButton { dismiss() }
                 }
-                Section {
+                .padding(.bottom, 4)
+
+                ForEach(store.sortedLists) { list in
                     Button {
-                        creating = true
+                        onPick(list.id)
                     } label: {
-                        Label("New Wishlist", systemImage: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .frame(minHeight: 44)
+                        HStack(spacing: 12) {
+                            IconBadge(systemImage: list.occasion.symbol, tint: list.occasion.tint, ink: list.occasion.ink, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(list.name)
+                                    .font(.wb(.headline, .heavy))
+                                    .foregroundStyle(Theme.text)
+                                    .lineLimit(1)
+                                Text(list.items.count == 1 ? "1 gift" : "\(list.items.count) gifts")
+                                    .font(.wb(.footnote, .semibold))
+                                    .foregroundStyle(Theme.muted)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 14, weight: .heavy))
+                                .foregroundStyle(Theme.muted)
+                        }
+                        .padding(12)
+                        .frame(minHeight: 64)
+                        .contentShape(Rectangle())
                     }
-                    .tint(Theme.primary)
+                    .buttonStyle(CardPressStyle())
+                    .wbCard(radius: 18)
                 }
-            }
-            .navigationTitle(count == 1 ? "Add 1 Link To…" : "Add \(count) Links To…")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { dismiss() }.tint(Theme.text)
+
+                Button {
+                    creating = true
+                } label: {
+                    Label("New wishlist", systemImage: "plus")
                 }
+                .buttonStyle(.chunky)
+                .padding(.top, 6)
             }
-            .alert("New Wishlist", isPresented: $creating) {
-                TextField("My Wishlist", text: $newName)
-                Button("Cancel", role: .cancel) {}
-                Button("Create") { onPick(store.createList(name: newName).id) }
-            }
+            .padding(20)
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .alert("New wishlist", isPresented: $creating) {
+            TextField("My wishlist", text: $newName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") { onPick(store.createList(name: newName).id) }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .presentationCornerRadius(Theme.dialogRadius)
     }
 }

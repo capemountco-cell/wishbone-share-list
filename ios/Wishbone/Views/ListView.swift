@@ -21,9 +21,10 @@ struct ListView: View {
     @State private var claimTarget: WishItem?
     @State private var claimNameDraft = ""
     @State private var importDraft: ImportDraft?
+    @State private var selected: SelectedItem?
     @FocusState private var inputFocused: Bool
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    private let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
     private var sort: SortOrder { SortOrder(rawValue: sortRaw) ?? .priceHighToLow }
 
     var body: some View {
@@ -37,28 +38,37 @@ struct ListView: View {
 
     private func content(_ list: Wishlist) -> some View {
         ScrollView {
-            VStack(spacing: 0) {
-                header(list)
-                totalBar(list)
+            VStack(alignment: .leading, spacing: 16) {
+                summaryCard(list)
+                if !list.items.isEmpty { sortChips }
                 grid(list)
-                footerLogo
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
             .frame(maxWidth: Theme.maxContentWidth)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 8) {
-                if clipboardOffer { clipboardBanner }
+            VStack(spacing: 10) {
+                if clipboardOffer { clipboardCard(list) }
                 InputBar(text: $input, isAdding: store.isAdding(to: listID), focused: $inputFocused, onAdd: add, onPaste: pasteAndAdd)
             }
-            .padding(.top, 8)
-            .background(Theme.background.opacity(0.95).ignoresSafeArea(edges: .bottom))
+            .padding(.top, 10)
+            .background(
+                Theme.background
+                    .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 2) }
+                    .ignoresSafeArea(edges: .bottom)
+            )
         }
         .navigationTitle(list.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Theme.background, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .tint(Theme.text)
         .toolbar { toolbarMenu(list) }
         .refreshable { await store.sync(listID, quiet: false) }
         .task(id: pollKey(list)) { await poll(list) }
@@ -69,6 +79,17 @@ struct ListView: View {
         .sheet(isPresented: $showShare) { ShareListSheet(listID: listID) }
         .sheet(item: $importDraft) { draft in
             BatchImportSheet(listID: listID, text: draft.text)
+        }
+        .sheet(item: $selected) { selection in
+            ItemDetailSheet(
+                listID: listID,
+                itemID: selection.id,
+                onOpen: { item in afterClosingDetail { browser = browsable(item.openURL) } },
+                onClaim: { item in toggleClaim(item) },
+                onEdit: { item in afterClosingDetail { editing = item } },
+                onRefresh: { item in refresh(item) },
+                onDelete: { item in delete(item) }
+            )
         }
         .sheet(item: $editing) { item in
             EditItemSheet(item: item) { edited in
@@ -82,7 +103,7 @@ struct ListView: View {
                 }
             }
         }
-        .alert("Rename List", isPresented: $renaming) {
+        .alert("Rename list", isPresented: $renaming) {
             TextField("List name", text: $renameText)
             Button("Cancel", role: .cancel) {}
             Button("Save") {
@@ -92,10 +113,10 @@ struct ListView: View {
                 }
             }
         }
-        .alert("Claim this gift?", isPresented: Binding(get: { claimTarget != nil }, set: { if !$0 { claimTarget = nil } })) {
+        .alert("I'll get this one", isPresented: Binding(get: { claimTarget != nil }, set: { if !$0 { claimTarget = nil } })) {
             TextField("Your name (optional)", text: $claimNameDraft)
             Button("Cancel", role: .cancel) { claimTarget = nil }
-            Button("Claim") {
+            Button("Claim it") {
                 store.claimName = claimNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 if let item = claimTarget { setClaimed(true, item) }
                 claimTarget = nil
@@ -104,7 +125,7 @@ struct ListView: View {
             Text("Others with this list will see it's taken, so nobody buys it twice.")
         }
         .confirmationDialog("Delete \"\(list.name)\"?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button(list.share?.isOwner == true ? "Delete and Stop Sharing" : "Delete", role: .destructive) {
+            Button(list.share?.isOwner == true ? "Delete and stop sharing" : "Delete", role: .destructive) {
                 path.removeAll { $0 == listID }
                 Task { await store.deleteList(listID) }
             }
@@ -116,77 +137,93 @@ struct ListView: View {
         .productBrowser($browser)
     }
 
-    // MARK: Header (PIN left, Share right — like the web app)
-
-    private func header(_ list: Wishlist) -> some View {
-        HStack(spacing: 16) {
-            if let share = list.share {
-                (Text("PIN: ").foregroundStyle(Theme.muted) + Text(share.pin).fontWeight(.bold).foregroundStyle(Theme.text))
-                    .font(.system(size: 16))
-                    .accessibilityLabel("PIN \(share.pin.map(String.init).joined(separator: " "))")
-            } else {
-                Label("Saved on this iPhone", systemImage: "iphone")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.muted)
-            }
-            Spacer(minLength: 0)
-            Button {
-                showShare = true
-            } label: {
-                Label("Share", systemImage: "square.and.arrow.up")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
+    /// Sheets can't stack, so close the gift sheet first, then show the next thing.
+    private func afterClosingDetail(_ next: @escaping () -> Void) {
+        selected = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: next)
     }
 
-    // MARK: Total + sort
+    // MARK: Summary
 
-    private func totalBar(_ list: Wishlist) -> some View {
+    private func summaryCard(_ list: Wishlist) -> some View {
         let totals = WishLogic.totals(list.items)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 16) {
-                Text("Total: \(WishLogic.formatTotal(totals.total))")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Theme.text)
-                    .contentTransition(.numericText())
-                Spacer(minLength: 0)
-                Menu {
-                    Picker("Sort", selection: $sortRaw) {
-                        ForEach(SortOrder.allCases) { order in
-                            Text(order.label).tag(order.rawValue)
-                        }
+        let count = list.items.count
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
+                IconBadge(systemImage: list.occasion.symbol, tint: list.occasion.tint, ink: list.occasion.ink, size: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(WishLogic.formatTotal(totals.total))
+                        .font(.wb(.title, .black))
+                        .foregroundStyle(Theme.text)
+                        .contentTransition(.numericText())
+                    Text(count == 1 ? "1 gift" : "\(count) gifts")
+                        .font(.wb(.subheadline, .bold))
+                        .foregroundStyle(Theme.muted)
+                    if list.showsClaims && totals.claimedCount > 0 {
+                        Text("\(totals.claimedCount) claimed · \(WishLogic.formatTotal(totals.remaining)) to go")
+                            .font(.wb(.footnote, .bold))
+                            .foregroundStyle(Theme.success)
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(sort.shortLabel)
-                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
-                    }
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background(Theme.background)
-                    .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).stroke(Theme.border))
                 }
-                .accessibilityLabel("Sort, \(sort.label)")
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 0)
             }
-            if list.showsClaims && totals.claimedCount > 0 {
-                Text("\(totals.claimedCount) claimed · \(WishLogic.formatTotal(totals.remaining)) still to get")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.muted)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { summaryButtons(list) }
+                VStack(spacing: 10) { summaryButtons(list) }
             }
+
+            Label {
+                if let share = list.share {
+                    Text("Shared · PIN \(share.pin)")
+                        .accessibilityLabel("Shared. PIN \(share.pin.map(String.init).joined(separator: " "))")
+                } else {
+                    Text("Private: only on this iPhone until you share it")
+                }
+            } icon: {
+                Image(systemName: list.isShared ? "person.2.fill" : "lock.fill")
+            }
+            .font(.wb(.footnote, .bold))
+            .foregroundStyle(Theme.muted)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
+        .wbCard(padding: 16)
         .animation(.default, value: totals)
+    }
+
+    @ViewBuilder
+    private func summaryButtons(_ list: Wishlist) -> some View {
+        Button {
+            showShare = true
+        } label: {
+            Label(list.isShared ? "Sharing" : "Share list", systemImage: "square.and.arrow.up")
+        }
+        .buttonStyle(.chunkyBlue)
+        Button {
+            importDraft = ImportDraft(text: "")
+        } label: {
+            Label("Add many", systemImage: "plus.square.on.square")
+        }
+        .buttonStyle(ChunkyButtonStyle(fill: .white, edge: Theme.edge, foreground: Theme.text, stroke: Theme.border, height: 50))
+    }
+
+    private var sortChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(SortOrder.allCases) { order in
+                    Button {
+                        withAnimation(.spring(duration: 0.35)) { sortRaw = order.rawValue }
+                        Haptics.tap()
+                    } label: {
+                        Text(order.chipLabel)
+                    }
+                    .buttonStyle(ChipButtonStyle(selected: order == sort))
+                    .accessibilityLabel("Sort: \(order.label)")
+                    .accessibilityAddTraits(order == sort ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 2)
+        }
     }
 
     // MARK: Grid
@@ -195,25 +232,25 @@ struct ListView: View {
     private func grid(_ list: Wishlist) -> some View {
         let adding = store.isAdding(to: listID)
         if list.items.isEmpty && !adding {
-            VStack(spacing: 8) {
-                Image(systemName: "gift")
-                    .font(.system(size: 36))
-                    .foregroundStyle(Theme.primary.opacity(0.6))
+            VStack(spacing: 10) {
+                IconBadge(systemImage: "gift.fill", tint: Theme.pinkTint, ink: Theme.pinkInk, size: 72)
                     .padding(.bottom, 4)
-                Text("No items yet")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(Theme.muted)
-                Text("Paste a product link below to get started.")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.muted)
-                Text("Tip: copy one link, or a whole page of links, in Safari or any shopping app. Come back and Wishbone offers to add them.")
-                    .font(.system(size: 13))
+                Text("Nothing here yet")
+                    .font(.wb(.title3, .black))
+                    .foregroundStyle(Theme.text)
+                Text("Copy a product link in Safari or any shopping app, then tap Paste below. Copy a whole page of links and we'll add each one.")
+                    .font(.wb(.subheadline, .semibold))
                     .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center)
-                    .padding(.top, 8)
+                Text("Or tap Share in Safari and pick Wishbone.")
+                    .font(.wb(.footnote, .bold))
+                    .foregroundStyle(Theme.outline)
+                    .padding(.top, 2)
             }
-            .padding(.horizontal, 32)
-            .padding(.vertical, 56)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 32)
+            .wbCard()
         } else {
             LazyVGrid(columns: columns, spacing: 14) {
                 ForEach(0..<min(store.addingCount(to: listID), 4), id: \.self) { _ in
@@ -223,37 +260,18 @@ struct ListView: View {
                     ProductCard(
                         item: item,
                         showsClaims: list.showsClaims,
+                        onTap: { selected = SelectedItem(id: item.id) },
                         onOpen: { browser = browsable(item.openURL) },
                         onClaim: { toggleClaim(item) },
                         onEdit: { editing = item },
-                        onRefresh: { refresh(item) },
                         onDelete: { delete(item) }
                     )
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
             }
-            .padding(.horizontal, 12)
             .animation(.spring(duration: 0.35), value: list.items)
             .animation(.spring(duration: 0.35), value: sortRaw)
         }
-    }
-
-    private var footerLogo: some View {
-        Button {
-            path.removeAll()
-        } label: {
-            Image("Logo")
-                .renderingMode(.original)
-                .resizable()
-                .scaledToFit()
-                .frame(height: 64)
-                .opacity(0.9)
-                .frame(maxWidth: .infinity, minHeight: 88)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.vertical, 20)
-        .accessibilityLabel("Wishbone home")
     }
 
     @ToolbarContentBuilder
@@ -265,71 +283,59 @@ struct ListView: View {
                         renameText = list.name
                         renaming = true
                     } label: {
-                        Label("Rename List", systemImage: "pencil")
+                        Label("Rename", systemImage: "pencil")
                     }
-                }
-                Button {
-                    importDraft = ImportDraft(text: "")
-                } label: {
-                    Label("Import Links…", systemImage: "square.and.arrow.down.on.square")
-                }
-                Button {
-                    showShare = true
-                } label: {
-                    Label(list.isShared ? "Sharing & PIN" : "Share List…", systemImage: "person.2")
-                }
-                if list.isOwnedHere {
                     Toggle(isOn: Binding(get: { list.surpriseMode }, set: { store.setSurpriseMode($0, for: listID) })) {
-                        Label("Surprise Mode", systemImage: "eye.slash")
+                        Label("Surprise mode", systemImage: "eye.slash")
                     }
                 }
                 Divider()
                 Button(role: .destructive) {
                     confirmDelete = true
                 } label: {
-                    Label(list.isOwnedHere ? "Delete List" : "Remove from This iPhone", systemImage: "trash")
+                    Label(list.isOwnedHere ? "Delete list" : "Remove from this iPhone", systemImage: "trash")
                 }
             } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 18, weight: .medium))
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 40, height: 40)
+                    .background(Color.white, in: Circle())
+                    .overlay(Circle().strokeBorder(Theme.border, lineWidth: 2))
                     .frame(width: 44, height: 44)
             }
-            .tint(Theme.text)
             .accessibilityLabel("List options")
         }
     }
 
     // MARK: Clipboard
 
-    private var clipboardBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "link")
-                .foregroundStyle(Theme.primary)
-            Text("Add the links you copied?")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Theme.text)
-            Spacer(minLength: 0)
-            Button("Not now") {
-                dismissClipboardOffer()
+    private func clipboardCard(_ list: Wishlist) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                IconBadge(systemImage: "link", tint: Theme.skyTint, ink: Theme.skyInk, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("You copied a link")
+                        .font(.wb(.headline, .heavy))
+                        .foregroundStyle(Theme.text)
+                    Text("Want it on this list?")
+                        .font(.wb(.subheadline, .semibold))
+                        .foregroundStyle(Theme.muted)
+                }
+                Spacer(minLength: 0)
+                CloseButton { dismissClipboardOffer() }
+                    .accessibilityLabel("Not now")
             }
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.muted)
-            .frame(minHeight: 44)
-            Button("Add") {
+            Button {
                 let text = clipboardText()
                 dismissClipboardOffer()
                 addOrImport(text)
+            } label: {
+                Text("Add to \(list.name)").lineLimit(1)
             }
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 36)
-            .background(Theme.accent, in: Capsule())
-            .frame(minHeight: 44)
+            .buttonStyle(ChunkyButtonStyle(height: 50))
         }
-        .padding(.horizontal, 14)
-        .background(.white, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+        .wbCard(padding: 14)
         .padding(.horizontal, 16)
         .frame(maxWidth: Theme.maxContentWidth)
         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -407,10 +413,10 @@ struct ListView: View {
                 let status = try await store.addItem(to: listID, text: text)
                 if status == .full {
                     Haptics.success()
-                    store.show("Item added", .success)
+                    store.show("Added to your list", .success)
                 } else {
                     Haptics.warning()
-                    store.show("Link saved. Tap ••• → Edit to add details, or Refresh later.", .info)
+                    store.show("Link saved. Tap it to add the details.", .info)
                 }
             } catch {
                 Haptics.error()
@@ -458,7 +464,7 @@ struct ListView: View {
             do {
                 try await store.deleteItem(item.id, from: listID)
                 Haptics.tap()
-                store.show("Item deleted", .success)
+                store.show("Removed", .success)
             } catch {
                 store.show(error)
             }
@@ -480,7 +486,7 @@ struct ListView: View {
     }
 }
 
-/// Bottom bar: [ Paste a link from any site | Paste ]
+/// Bottom bar: a link field and a chunky Paste / Add button.
 struct InputBar: View {
     @Binding var text: String
     let isAdding: Bool
@@ -491,20 +497,34 @@ struct InputBar: View {
     private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        HStack(spacing: 8) {
-            TextField("Paste a link from any site", text: $text)
-                .keyboardType(.URL)
-                .textContentType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.go)
-                .focused(focused)
-                .onSubmit(onAdd)
-                .font(.system(size: 16))
-                .foregroundStyle(Color(hex: 0x333333))
-                .padding(.horizontal, 10)
-                .frame(minHeight: 44)
-                .disabled(isAdding)
+        HStack(alignment: .top, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "link")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.muted)
+                    .accessibilityHidden(true)
+                TextField("Paste a product link", text: $text)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .focused(focused)
+                    .onSubmit(onAdd)
+                    .font(.wb(.body, .bold))
+                    .foregroundStyle(Theme.text)
+                    .disabled(isAdding)
+                    .layoutPriority(1)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 52)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                    .strokeBorder(focused.wrappedValue ? Theme.primary : Theme.inputBorder, lineWidth: 2)
+            )
+            .contentShape(Rectangle())
+            .onTapGesture { focused.wrappedValue = true }
 
             Button {
                 isEmpty ? onPaste() : onAdd()
@@ -516,50 +536,58 @@ struct InputBar: View {
                         Text(isEmpty ? "Paste" : "Add")
                     }
                 }
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(minWidth: 76, minHeight: 44)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+                .frame(minWidth: 56)
             }
+            .buttonStyle(ChunkyButtonStyle(height: 52, fullWidth: false))
+            .fixedSize()
             .disabled(isAdding)
-            .opacity(isAdding ? 0.6 : 1)
             .accessibilityLabel(isAdding ? "Adding" : (isEmpty ? "Paste link" : "Add link"))
         }
-        .padding(8)
-        .frame(minHeight: 60)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
-                .stroke(focused.wrappedValue ? Theme.accent : Theme.inputBorder, lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.06), radius: 10, y: 2)
         .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+        .padding(.bottom, 6)
         .frame(maxWidth: Theme.maxContentWidth)
     }
 }
 
 struct AddingCard: View {
+    @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Rectangle()
-                .fill(Theme.inputFill)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Theme.sunken)
                 .aspectRatio(4 / 5, contentMode: .fit)
-                .overlay(ProgressView().tint(Theme.primary))
+                .overlay(
+                    Image(systemName: "gift.fill")
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(Theme.primary.opacity(0.55))
+                        .scaleEffect(pulse ? 1.12 : 0.92)
+                )
+                .padding(8)
             VStack(alignment: .leading, spacing: 6) {
                 RoundedRectangle(cornerRadius: 4).fill(Theme.border).frame(width: 60, height: 10)
                 RoundedRectangle(cornerRadius: 4).fill(Theme.border).frame(height: 12)
-                Text("Reading product…")
-                    .font(.system(size: 13))
+                Text("Finding details…")
+                    .font(.wb(.footnote, .bold))
                     .foregroundStyle(Theme.muted)
             }
-            .padding(10)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
         }
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).stroke(Theme.border))
-        .accessibilityLabel("Adding item")
+        .wbCard()
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Adding a gift")
     }
+}
+
+/// The gift whose details sheet is open.
+struct SelectedItem: Identifiable, Hashable {
+    let id: String
 }
 
 /// Text handed to the import sheet.

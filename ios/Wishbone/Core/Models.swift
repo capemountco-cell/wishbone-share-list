@@ -87,6 +87,40 @@ struct ShareInfo: Codable, Hashable {
     var isOwner: Bool { ownerToken != nil }
 }
 
+/// What a wishlist is for. Sets its colour and icon, and suggests a name.
+enum Occasion: String, Codable, CaseIterable, Identifiable, Hashable {
+    case birthday, holidays, wedding, baby, home, me, general
+
+    var id: String { rawValue }
+
+    /// The choices offered when making a list ("general" is for older lists).
+    static let choices: [Occasion] = [.birthday, .holidays, .wedding, .baby, .home, .me]
+
+    var label: String {
+        switch self {
+        case .birthday: return "Birthday"
+        case .holidays: return "Holidays"
+        case .wedding: return "Wedding"
+        case .baby: return "New baby"
+        case .home: return "New home"
+        case .me: return "Just me"
+        case .general: return "Wishlist"
+        }
+    }
+
+    var suggestedName: String {
+        switch self {
+        case .birthday: return "My birthday"
+        case .holidays: return "Holiday wishlist"
+        case .wedding: return "Our wedding"
+        case .baby: return "Baby wishlist"
+        case .home: return "Home wishlist"
+        case .me: return "Things I want"
+        case .general: return "My wishlist"
+        }
+    }
+}
+
 /// A wishlist saved on this device.
 struct Wishlist: Codable, Identifiable, Hashable {
     var id: UUID
@@ -98,6 +132,7 @@ struct Wishlist: Codable, Identifiable, Hashable {
     /// Hide who claimed what (for the person whose wishlist it is).
     var surpriseMode: Bool
     var lastSynced: Date?
+    var occasion: Occasion
 
     init(
         id: UUID = UUID(),
@@ -107,7 +142,8 @@ struct Wishlist: Codable, Identifiable, Hashable {
         updatedAt: Date = Date(),
         share: ShareInfo? = nil,
         surpriseMode: Bool = false,
-        lastSynced: Date? = nil
+        lastSynced: Date? = nil,
+        occasion: Occasion = .general
     ) {
         self.id = id
         self.name = name
@@ -117,10 +153,11 @@ struct Wishlist: Codable, Identifiable, Hashable {
         self.share = share
         self.surpriseMode = surpriseMode
         self.lastSynced = lastSynced
+        self.occasion = occasion
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, items, createdAt, updatedAt, share, surpriseMode, lastSynced
+        case id, name, items, createdAt, updatedAt, share, surpriseMode, lastSynced, occasion
     }
 
     init(from decoder: Decoder) throws {
@@ -133,6 +170,7 @@ struct Wishlist: Codable, Identifiable, Hashable {
         share = try? c.decodeIfPresent(ShareInfo.self, forKey: .share)
         surpriseMode = (try? c.decodeIfPresent(Bool.self, forKey: .surpriseMode)) ?? false
         lastSynced = try? c.decodeIfPresent(Date.self, forKey: .lastSynced)
+        occasion = (try? c.decodeIfPresent(Occasion.self, forKey: .occasion)) ?? .general
     }
 
     var isShared: Bool { share != nil }
