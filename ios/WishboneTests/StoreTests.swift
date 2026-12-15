@@ -77,7 +77,7 @@ final class StoreTests: XCTestCase {
         ]
     }
 
-    func testCreateListPersistsOnDevice() {
+    func testCreateListPersistsOnDevice() async {
         let store = makeStore()
         let list = store.createList(name: "  ")
         XCTAssertEqual(list.name, "My Wishlist")
@@ -252,7 +252,7 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(MockServer.calls.isEmpty)
     }
 
-    func testSettingsPersist() {
+    func testSettingsPersist() async {
         let store = makeStore()
         store.claimName = "Jo"
         store.shareToFeed = true

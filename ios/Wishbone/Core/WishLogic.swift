@@ -42,14 +42,14 @@ enum WishLogic {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return nil }
 
-        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
-            let range = NSRange(cleaned.startIndex..., in: cleaned)
-            for match in detector.matches(in: cleaned, options: [], range: range) {
-                guard let url = match.url, let scheme = url.scheme?.lowercased(),
-                      scheme == "http" || scheme == "https",
-                      let host = url.host, host.contains(".") else { continue }
-                return upgradeToHTTPS(url.absoluteString)
-            }
+        var searchRange = cleaned.startIndex..<cleaned.endIndex
+        while let r = cleaned.range(of: #"https?://[^\s"'<>]+"#, options: [.regularExpression, .caseInsensitive], range: searchRange) {
+            searchRange = r.upperBound..<cleaned.endIndex
+            // Drop punctuation that ends a sentence: "…/p/1)." → "…/p/1"
+            var candidate = String(cleaned[r])
+            while let last = candidate.last, ".,;:!?)]}".contains(last) { candidate.removeLast() }
+            guard let url = URL(string: candidate), let host = url.host, host.contains(".") else { continue }
+            return upgradeToHTTPS(url.absoluteString)
         }
         if !cleaned.contains(" "), !cleaned.contains("@"), !cleaned.contains(":"), cleaned.contains("."),
            let url = URL(string: "https://" + cleaned), let host = url.host, host.contains("."),
