@@ -3,12 +3,17 @@ import SwiftUI
 @MainActor
 @main
 struct WishboneApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var store: WishlistStore
 
     init() {
         // Product photos are cached so lists open fast and scroll smoothly.
         URLCache.shared = URLCache(memoryCapacity: 50_000_000, diskCapacity: 250_000_000)
-        _store = State(initialValue: WishlistStore.live())
+        let store = WishlistStore.live()
+        store.onListGone = { list in
+            for item in list.items { ItemReminders.cancel(itemID: item.id) }
+        }
+        _store = State(initialValue: store)
     }
 
     var body: some Scene {
@@ -55,6 +60,17 @@ struct RootView: View {
             if phase == .active { receive([]) }
         }
         .task { receive([]) }
+        .onChange(of: ReminderRouter.shared.target, initial: true) { _, target in
+            // A tapped reminder opens its list; ListView then opens the gift.
+            guard let target else { return }
+            guard store.lists.contains(where: { $0.id == target.listID }) else {
+                ReminderRouter.shared.target = nil
+                store.show("That gift isn't on your lists anymore", .info)
+                return
+            }
+            choosing = nil
+            if path != [target.listID] { path = [target.listID] }
+        }
         .sheet(item: $choosing) { pending in
             ChooseListSheet(count: pending.urls.count) { id in
                 choosing = nil

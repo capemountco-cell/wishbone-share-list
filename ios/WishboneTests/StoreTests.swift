@@ -409,9 +409,13 @@ final class ListOrderTests: XCTestCase {
     func testUndoWindowCloses() async throws {
         let store = makeStore()
         let a = store.createList(name: "A")
+        var gone: [UUID] = []
+        store.onListGone = { gone.append($0.id) }
         store.removeList(a.id, undoWindow: .milliseconds(50))
+        XCTAssertTrue(gone.isEmpty, "nothing is final while undo is offered")
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertNil(store.recentlyRemoved)
+        XCTAssertEqual(gone, [a.id], "the app hears once the list is gone for good")
         store.undoRemove()
         XCTAssertTrue(store.lists.isEmpty)
     }

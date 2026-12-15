@@ -65,7 +65,7 @@ struct ProductCard: View {
             Button(action: onOpen) { Label("View in Store", systemImage: "cart") }
             if showsClaims {
                 Button(action: onClaim) {
-                    Label(item.claimed ? "Unclaim" : "I'll Get This One", systemImage: item.claimed ? "arrow.uturn.backward" : "checkmark")
+                    Label(item.claimed ? "Unclaim" : "I'm Buying It", systemImage: item.claimed ? "arrow.uturn.backward" : "checkmark")
                 }
             }
             Button(action: onEdit) { Label("Edit", systemImage: "pencil") }
@@ -94,7 +94,8 @@ struct ItemDetailSheet: View {
     @Environment(WishlistStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
-    @State private var copied = false
+    @State private var reminder: ReminderPlan?
+    @State private var editingReminder = false
 
     var body: some View {
         let list = store.list(listID)
@@ -174,7 +175,7 @@ struct ItemDetailSheet: View {
                             .buttonStyle(.chunkyWhite)
                         } else {
                             Button { onClaim(item) } label: {
-                                Label("I'll get this one", systemImage: "checkmark")
+                                Label("I'm buying it", systemImage: "checkmark")
                             }
                             .buttonStyle(.chunkyGreen)
                         }
@@ -189,11 +190,11 @@ struct ItemDetailSheet: View {
                 HStack(alignment: .top, spacing: 8) {
                     action("Edit", "pencil", Theme.sunTint, Theme.sunInk) { onEdit(item) }
                     action("Refresh", "arrow.clockwise", Theme.skyTint, Theme.skyInk) { onRefresh(item) }
-                    action(copied ? "Copied" : "Copy link", copied ? "checkmark" : "link", Theme.grapeTint, Theme.grapeInk) {
-                        UIPasteboard.general.string = item.openURL?.absoluteString ?? item.url
-                        Haptics.success()
-                        withAnimation { copied = true }
+                    action(reminder?.shortSummary() ?? "Remind", reminder == nil ? "bell" : "bell.badge.fill", Theme.grapeTint, Theme.grapeInk) {
+                        editingReminder = true
                     }
+                    .accessibilityLabel(reminder.map { "Reminder, \($0.summary())" } ?? "Remind me")
+                    .accessibilityHint("Get a notification about this gift at a time you pick")
                     if let url = item.openURL {
                         ShareLink(item: url, subject: Text(item.displayTitle)) {
                             actionLabel("Share", "square.and.arrow.up", Theme.mintTint, Theme.mintInk)
@@ -232,6 +233,37 @@ struct ItemDetailSheet: View {
                 onDelete(item)
             }
         }
+        .task(id: item.id) { await loadReminder() }
+        .sheet(isPresented: $editingReminder) {
+            ReminderSheet(item: item, existing: reminder) { plan in
+                setReminder(plan, for: item)
+            } onRemove: {
+                ItemReminders.cancel(itemID: item.id)
+                withAnimation { reminder = nil }
+                store.show("Reminder removed", .info)
+            }
+        }
+    }
+
+    private func loadReminder() async {
+        let plan = await ItemReminders.pending(itemID: itemID)
+        withAnimation { reminder = plan }
+    }
+
+    private func setReminder(_ plan: ReminderPlan, for item: WishItem) {
+        let listName = store.list(listID)?.name ?? "Wishbone"
+        Task {
+            switch await ItemReminders.schedule(plan, for: ReminderTarget(listID: listID, itemID: item.id), item: item, listName: listName) {
+            case .scheduled:
+                Haptics.success()
+                withAnimation { reminder = plan }
+                store.show("I'll remind you \(plan.summary().lowercasedFirst)", .success)
+            case .denied:
+                store.show("Turn on notifications for Wishbone in Settings to get reminders.", .error)
+            case .failed:
+                store.show("Couldn't set that reminder. Try again.", .error)
+            }
+        }
     }
 
     private func action(_ title: String, _ icon: String, _ tint: Color, _ ink: Color, _ run: @escaping () -> Void) -> some View {
@@ -253,6 +285,19 @@ struct ItemDetailSheet: View {
         }
         .frame(maxWidth: .infinity, minHeight: 88)
         .contentShape(Rectangle())
+    }
+}
+
+private extension String {
+    /// "Today 8:00 PM" → "today 8:00 PM", so it reads well mid-sentence.
+    var lowercasedFirst: String {
+        guard let first else { return self }
+        let word = prefix { $0 != " " }
+        // Keep weekday and month names capitalised.
+        if ["Today", "Tomorrow", "Every", "Monthly"].contains(String(word)) {
+            return first.lowercased() + dropFirst()
+        }
+        return self
     }
 }
 

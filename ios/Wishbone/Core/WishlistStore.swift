@@ -120,10 +120,14 @@ final class WishlistStore {
         }
     }
 
+    /// Called once a removed list can no longer be brought back (the app cancels its reminders).
+    @ObservationIgnored var onListGone: ((Wishlist) -> Void)?
+
     private func finishRemoval(of list: Wishlist) {
         pendingRemovals[list.id]?.cancel()
         pendingRemovals[list.id] = nil
         if recentlyRemoved?.id == list.id { recentlyRemoved = nil }
+        onListGone?(list)
         // Deleting a list you shared also removes the online copy.
         if let share = list.share, let token = share.ownerToken {
             Task { try? await api.unshare(pin: share.pin, ownerToken: token) }

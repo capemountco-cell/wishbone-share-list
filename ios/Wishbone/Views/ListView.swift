@@ -78,6 +78,9 @@ struct ListView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { checkClipboard() }
         }
+        .onChange(of: ReminderRouter.shared.target, initial: true) { _, target in
+            openReminder(target, in: list)
+        }
         .sheet(isPresented: $showShare) { ShareListSheet(listID: listID) }
         .sheet(item: $importDraft) { draft in
             BatchImportSheet(listID: listID, text: draft.text)
@@ -115,10 +118,10 @@ struct ListView: View {
                 }
             }
         }
-        .alert("I'll get this one", isPresented: Binding(get: { claimTarget != nil }, set: { if !$0 { claimTarget = nil } })) {
+        .alert("I'm buying it", isPresented: Binding(get: { claimTarget != nil }, set: { if !$0 { claimTarget = nil } })) {
             TextField("Your name (optional)", text: $claimNameDraft)
             Button("Cancel", role: .cancel) { claimTarget = nil }
-            Button("Claim it") {
+            Button("I'm buying it") {
                 store.claimName = claimNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 if let item = claimTarget { setClaimed(true, item) }
                 claimTarget = nil
@@ -137,6 +140,26 @@ struct ListView: View {
                  : "This removes the list from this iPhone.")
         }
         .productBrowser($browser)
+    }
+
+    /// A tapped reminder for a gift on this list opens that gift.
+    private func openReminder(_ target: ReminderTarget?, in list: Wishlist) {
+        guard let target, target.listID == listID else { return }
+        ReminderRouter.shared.target = nil
+        guard list.items.contains(where: { $0.id == target.itemID }) else {
+            store.show("That gift isn't on this list anymore", .info)
+            return
+        }
+        let open = { selected = SelectedItem(id: target.itemID) }
+        if selected != nil || editing != nil || showShare || importDraft != nil {
+            selected = nil
+            editing = nil
+            showShare = false
+            importDraft = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: open)
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: open)
+        }
     }
 
     /// Sheets can't stack, so close the gift sheet first, then show the next thing.
@@ -465,6 +488,7 @@ struct ListView: View {
         Task {
             do {
                 try await store.deleteItem(item.id, from: listID)
+                ItemReminders.cancel(itemID: item.id)
                 Haptics.tap()
                 store.show("Removed", .success)
             } catch {
