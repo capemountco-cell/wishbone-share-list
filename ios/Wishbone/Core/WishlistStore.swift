@@ -16,7 +16,8 @@ final class WishlistStore {
     private(set) var lists: [Wishlist] = []
     private(set) var gifts: [Gift] = []
     private(set) var giftsEnabled = true
-    private(set) var addingTo: Set<UUID> = []
+    /// How many links are being read for each list right now.
+    private(set) var addingTo: [UUID: Int] = [:]
     var toast: ToastMessage?
 
     var claimName: String {
@@ -63,8 +64,12 @@ final class WishlistStore {
         lists.first { $0.id == id }
     }
 
+    func addingCount(to id: UUID) -> Int {
+        addingTo[id] ?? 0
+    }
+
     func isAdding(to id: UUID) -> Bool {
-        addingTo.contains(id)
+        (addingTo[id] ?? 0) > 0
     }
 
     // MARK: Lists
@@ -109,8 +114,8 @@ final class WishlistStore {
     func addItem(to id: UUID, text: String) async throws -> ItemStatus {
         guard let url = WishLogic.extractURL(from: text) else { throw APIError.invalidURL }
         guard let list = list(id) else { throw APIError.notFound }
-        addingTo.insert(id)
-        defer { addingTo.remove(id) }
+        addingTo[id, default: 0] += 1
+        defer { addingTo[id, default: 1] -= 1 }
 
         if let share = list.share {
             let env = try await api.addItem(pin: share.pin, url: url, shareToFeed: shareToFeed)
@@ -132,6 +137,41 @@ final class WishlistStore {
             let item = WishItem(url: url, merchant: WishLogic.merchant(from: url), status: .partial)
             update(id) { $0.items.insert(item, at: 0) }
             return .partial
+        }
+    }
+
+    /// Links from `urls` that are already on the list (compared loosely, see `WishLogic.linkKey`).
+    func existingLinks(in id: UUID, among urls: [String]) -> Set<String> {
+        guard let list = list(id) else { return [] }
+        let keys = Set(list.items.map { WishLogic.linkKey($0.url) })
+        return Set(urls.filter { keys.contains(WishLogic.linkKey($0)) })
+    }
+
+    /// Imports many links, each as its own item, a few at a time. `onUpdate` reports each link's outcome
+    /// as it finishes (nil error = added).
+    func importLinks(
+        _ urls: [String],
+        into id: UUID,
+        maxConcurrent: Int = 3,
+        onStart: @escaping @MainActor (String) -> Void = { _ in },
+        onUpdate: @escaping @MainActor (String, Result<ItemStatus, Error>) -> Void
+    ) async {
+        var pending = urls[...]
+        await withTaskGroup(of: Void.self) { group in
+            func startNext() {
+                guard let url = pending.popFirst() else { return }
+                group.addTask { @MainActor in
+                    onStart(url)
+                    do {
+                        let status = try await self.addItem(to: id, text: url)
+                        onUpdate(url, .success(status))
+                    } catch {
+                        onUpdate(url, .failure(error))
+                    }
+                }
+            }
+            for _ in 0..<max(1, maxConcurrent) { startNext() }
+            while await group.next() != nil { startNext() }
         }
     }
 

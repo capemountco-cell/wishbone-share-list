@@ -261,3 +261,48 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(again.shareToFeed)
     }
 }
+
+extension StoreTests {
+    func testImportLinksAddsEachAsItsOwnItem() async throws {
+        let counter = InFlightCounter()
+        MockServer.handler = { action, body in
+            XCTAssertEqual(action, "preview")
+            let url = body["url"] as? String ?? ""
+            counter.enter()
+            Thread.sleep(forTimeInterval: 0.05)
+            counter.leave()
+            if url.contains("bad") { return (400, ["error": "That doesn't look like a product link.", "code": "E_URL_INVALID"]) }
+            let partial = url.contains("blocked")
+            return (200, ["item": StoreTests.itemJSON(id: "x", url: url, title: partial ? nil : "Thing", price: partial ? nil : 10)])
+        }
+        let store = makeStore()
+        let list = store.createList(name: "Batch")
+        let urls = ["https://a.test/1", "https://b.test/2", "https://blocked.test/3", "https://bad.test/4", "https://c.test/5"]
+        var started: [String] = []
+        var results: [String: String] = [:]
+        await store.importLinks(urls, into: list.id, maxConcurrent: 2, onStart: { started.append($0) }) { url, result in
+            switch result {
+            case .success(let status): results[url] = status.rawValue
+            case .failure: results[url] = "failed"
+            }
+        }
+        XCTAssertEqual(Set(started), Set(urls))
+        XCTAssertEqual(results.count, 5)
+        XCTAssertEqual(results["https://blocked.test/3"], "partial")
+        XCTAssertEqual(results["https://a.test/1"], "full")
+        let items = try XCTUnwrap(store.list(list.id)).items
+        XCTAssertEqual(items.count, 4, "Every working link becomes its own item")
+        XCTAssertEqual(Set(items.map(\.id)).count, 4, "Each item gets its own id")
+        XCTAssertLessThanOrEqual(counter.max, 2)
+        XCTAssertFalse(store.isAdding(to: list.id))
+        XCTAssertEqual(store.existingLinks(in: list.id, among: ["https://www.a.test/1/", "https://z.test/9"]), ["https://www.a.test/1/"])
+    }
+}
+
+final class InFlightCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = 0
+    private(set) var max = 0
+    func enter() { lock.lock(); current += 1; max = Swift.max(max, current); lock.unlock() }
+    func leave() { lock.lock(); current -= 1; lock.unlock() }
+}

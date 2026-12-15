@@ -199,3 +199,17 @@ export async function fetchHtml(url: string, ms: number): Promise<string | undef
   }
 }
 
+
+// Readable product name from a link: /p/stanley-40oz-quencher-tumbler/-/A-123 → "stanley 40oz quencher tumbler".
+export function slugQuery(url: string): string {
+  const u = new URL(url);
+  const words = (seg: string) =>
+    decodeURIComponent(seg).replace(/\.(html?|aspx?|php)$/i, "").split(/[-_+\s]+/)
+      .filter((w) => /[a-z]/i.test(w) && !/^[a-z]?\d{5,}$/i.test(w) && !/^(p|dp|ip|product|products|listing|item|itm|shop|en|us)$/i.test(w));
+  let best: string[] = [];
+  for (const seg of u.pathname.split("/")) {
+    const w = words(seg);
+    if (w.length > best.length) best = w;
+  }
+  return best.length >= 2 ? best.join(" ").toLowerCase().slice(0, 120) : "";
+}

@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { affiliate, bestImageInPage, merchantFrom, normalizeUrl, parseHtml, toPrice } from "./parse.ts";
+import { affiliate, bestImageInPage, merchantFrom, normalizeUrl, parseHtml, slugQuery, toPrice } from "./parse.ts";
 
 Deno.test("normalizeUrl strips tracking params and adds https", () => {
   assertEquals(
@@ -72,4 +72,10 @@ Deno.test("parseHtml cleans Amazon titles and image sizes", () => {
 
 Deno.test("bestImageInPage ignores icons and needs a product-like image", () => {
   assertEquals(bestImageInPage(`<img src="https://a.com/icon-cart.png"><img src="https://a.com/x.jpg">`, "https://a.com"), undefined);
+});
+
+Deno.test("slugQuery reads the product name from a link", () => {
+  assertEquals(slugQuery("https://www.target.com/p/stanley-40oz-quencher-h2-0-flowstate-tumbler/-/A-88843591"), "stanley 40oz quencher h2 flowstate tumbler");
+  assertEquals(slugQuery("https://www.etsy.com/listing/1234567890/personalized-leather-wallet"), "personalized leather wallet");
+  assertEquals(slugQuery("https://www.amazon.com/dp/B0D1XD1ZV3"), "");
 });

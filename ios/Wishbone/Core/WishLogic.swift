@@ -37,10 +37,23 @@ enum WishLogic {
 
     /// Finds the first web link in pasted text ("Look at this! https://…"), or treats a bare domain as a link.
     static func extractURL(from text: String) -> String? {
+        extractURLs(from: text).first
+    }
+
+    /// Every distinct web link in pasted text, in order. Handles Safari's "Copy Links" (one link per line),
+    /// links inside messages, and bare domains on their own line ("amazon.com/dp/…").
+    static func extractURLs(from text: String) -> [String] {
         let cleaned = text
-            .replacingOccurrences(of: "[\u{201C}\u{201D}\u{2018}\u{2019}<>]", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "[\u{201C}\u{201D}\u{2018}\u{2019}<>]", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty else { return nil }
+        guard !cleaned.isEmpty else { return [] }
+
+        var found: [String] = []
+        var keys = Set<String>()
+        func keep(_ s: String) {
+            let key = linkKey(s)
+            if keys.insert(key).inserted { found.append(s) }
+        }
 
         var searchRange = cleaned.startIndex..<cleaned.endIndex
         while let r = cleaned.range(of: #"https?://[^\s"'<>]+"#, options: [.regularExpression, .caseInsensitive], range: searchRange) {
@@ -49,14 +62,49 @@ enum WishLogic {
             var candidate = String(cleaned[r])
             while let last = candidate.last, ".,;:!?)]}".contains(last) { candidate.removeLast() }
             guard let url = URL(string: candidate), let host = url.host, host.contains(".") else { continue }
-            return upgradeToHTTPS(url.absoluteString)
+            keep(upgradeToHTTPS(url.absoluteString))
         }
-        if !cleaned.contains(" "), !cleaned.contains("@"), !cleaned.contains(":"), cleaned.contains("."),
-           let url = URL(string: "https://" + cleaned), let host = url.host, host.contains("."),
-           host.split(separator: ".").last.map({ $0.count >= 2 }) == true {
-            return url.absoluteString
+
+        // Bare domains, one per line or as the whole text.
+        for line in cleaned.components(separatedBy: .newlines) {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            guard !t.isEmpty, !t.lowercased().hasPrefix("http"), !t.contains(" "), !t.contains("@"), !t.contains(":"),
+                  t.contains("."), let url = URL(string: "https://" + t), let host = url.host, host.contains("."),
+                  host.split(separator: ".").last.map({ $0.count >= 2 && $0.allSatisfy(\.isLetter) }) == true else { continue }
+            keep(url.absoluteString)
         }
-        return nil
+        return found
+    }
+
+    /// How much a URL path segment looks like words ("stanley-quencher-40oz" > "A-87314565").
+    static func wordiness(_ segment: String) -> Int {
+        segment.split(whereSeparator: { "-_+ ".contains($0) })
+            .filter { $0.count >= 3 && $0.contains(where: \.isLetter) && $0.filter(\.isNumber).count * 2 < $0.count }
+            .count
+    }
+
+    /// Compares links loosely so the same product isn't imported twice
+    /// (ignores www/m., tracking parameters, trailing slashes; Amazon by product id).
+    static func linkKey(_ urlString: String) -> String {
+        guard let comps = URLComponents(string: urlString), let rawHost = comps.host?.lowercased() else {
+            return urlString.lowercased()
+        }
+        let host = rawHost.replacingOccurrences(of: #"^(www|m|mobile)\."#, with: "", options: .regularExpression)
+        let path = comps.path
+        if host.contains("amazon."),
+           let r = path.range(of: #"/(dp|gp/product|gp/aw/d)/([A-Za-z0-9]{10})"#, options: .regularExpression) {
+            let asin = path[r].split(separator: "/").last.map(String.init) ?? ""
+            return "amazon/\(asin.uppercased())"
+        }
+        let tracking = ["utm_", "fbclid", "gclid", "ref", "tag", "psc", "th", "mc_", "igshid", "srsltid"]
+        let query = (comps.queryItems ?? [])
+            .filter { item in !tracking.contains { item.name.lowercased().hasPrefix($0) } }
+            .map { "\($0.name)=\($0.value ?? "")" }
+            .sorted()
+            .joined(separator: "&")
+        var trimmedPath = path
+        while trimmedPath.hasSuffix("/") { trimmedPath.removeLast() }
+        return host + trimmedPath.lowercased() + (query.isEmpty ? "" : "?" + query)
     }
 
     static func upgradeToHTTPS(_ s: String) -> String {

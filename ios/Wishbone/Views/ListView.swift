@@ -20,6 +20,7 @@ struct ListView: View {
     @State private var clipboardOffer = false
     @State private var claimTarget: WishItem?
     @State private var claimNameDraft = ""
+    @State private var importDraft: ImportDraft?
     @FocusState private var inputFocused: Bool
 
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
@@ -66,6 +67,9 @@ struct ListView: View {
             if phase == .active { checkClipboard() }
         }
         .sheet(isPresented: $showShare) { ShareListSheet(listID: listID) }
+        .sheet(item: $importDraft) { draft in
+            BatchImportSheet(listID: listID, text: draft.text)
+        }
         .sheet(item: $editing) { item in
             EditItemSheet(item: item) { edited in
                 Task {
@@ -202,7 +206,7 @@ struct ListView: View {
                 Text("Paste a product link below to get started.")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.muted)
-                Text("Tip: copy a link in Safari or any shopping app, come back, and Wishbone offers to add it.")
+                Text("Tip: copy one link, or a whole page of links, in Safari or any shopping app. Come back and Wishbone offers to add them.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center)
@@ -212,7 +216,7 @@ struct ListView: View {
             .padding(.vertical, 56)
         } else {
             LazyVGrid(columns: columns, spacing: 14) {
-                if adding {
+                ForEach(0..<min(store.addingCount(to: listID), 4), id: \.self) { _ in
                     AddingCard()
                 }
                 ForEach(WishLogic.sorted(list.items, by: sort)) { item in
@@ -265,6 +269,11 @@ struct ListView: View {
                     }
                 }
                 Button {
+                    importDraft = ImportDraft(text: "")
+                } label: {
+                    Label("Import Links…", systemImage: "square.and.arrow.down.on.square")
+                }
+                Button {
                     showShare = true
                 } label: {
                     Label(list.isShared ? "Sharing & PIN" : "Share List…", systemImage: "person.2")
@@ -296,7 +305,7 @@ struct ListView: View {
         HStack(spacing: 10) {
             Image(systemName: "link")
                 .foregroundStyle(Theme.primary)
-            Text("Add the link you copied?")
+            Text("Add the links you copied?")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Theme.text)
             Spacer(minLength: 0)
@@ -307,10 +316,9 @@ struct ListView: View {
             .foregroundStyle(Theme.muted)
             .frame(minHeight: 44)
             Button("Add") {
-                let pasteboard = UIPasteboard.general
-                let text = pasteboard.url?.absoluteString ?? pasteboard.string ?? ""
+                let text = clipboardText()
                 dismissClipboardOffer()
-                addText(text)
+                addOrImport(text)
             }
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(.white)
@@ -327,12 +335,36 @@ struct ListView: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
-    /// Checks for a copied link without reading it (no paste prompt until the person taps Add).
+    /// Checks for copied links without reading them (no paste prompt until the person taps Add).
+    /// A copied link, or copied text that contains links (a Safari selection), both count.
     private func checkClipboard() {
         let pasteboard = UIPasteboard.general
-        withAnimation {
-            clipboardOffer = pasteboard.hasURLs && pasteboard.changeCount != clipboardSeen
+        let change = pasteboard.changeCount
+        guard change != clipboardSeen else {
+            if clipboardOffer { withAnimation { clipboardOffer = false } }
+            return
         }
+        if pasteboard.hasURLs {
+            withAnimation { clipboardOffer = true }
+        } else if pasteboard.hasStrings {
+            pasteboard.detectPatterns(for: [.probableWebURL]) { result in
+                let found = (try? result.get())?.contains(.probableWebURL) == true
+                DispatchQueue.main.async {
+                    withAnimation { clipboardOffer = found && UIPasteboard.general.changeCount == change }
+                }
+            }
+        } else {
+            withAnimation { clipboardOffer = false }
+        }
+    }
+
+    /// Everything on the clipboard: a copied text selection plus any copied links.
+    private func clipboardText() -> String {
+        let pasteboard = UIPasteboard.general
+        var parts: [String] = []
+        if let s = pasteboard.string { parts.append(s) }
+        if let urls = pasteboard.urls { parts.append(contentsOf: urls.map(\.absoluteString)) }
+        return parts.joined(separator: "\n")
     }
 
     private func dismissClipboardOffer() {
@@ -347,16 +379,26 @@ struct ListView: View {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         input = ""
         inputFocused = false
-        addText(text, restoreOnFailure: true)
+        addOrImport(text, restoreOnFailure: true)
     }
 
     private func pasteAndAdd() {
-        guard let text = UIPasteboard.general.url?.absoluteString ?? UIPasteboard.general.string, !text.isEmpty else {
+        let text = clipboardText()
+        guard !text.isEmpty else {
             store.show("Copy a product link first, then tap Paste.", .info)
             return
         }
         dismissClipboardOffer()
-        addText(text)
+        addOrImport(text)
+    }
+
+    /// One link is added right away; several open the import sheet so each becomes its own item.
+    private func addOrImport(_ text: String, restoreOnFailure: Bool = false) {
+        if WishLogic.extractURLs(from: text).count > 1 {
+            importDraft = ImportDraft(text: text)
+        } else {
+            addText(text, restoreOnFailure: restoreOnFailure)
+        }
     }
 
     private func addText(_ text: String, restoreOnFailure: Bool = false) {
@@ -518,4 +560,10 @@ struct AddingCard: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).stroke(Theme.border))
         .accessibilityLabel("Adding item")
     }
+}
+
+/// Text handed to the import sheet.
+struct ImportDraft: Identifiable {
+    let id = UUID()
+    let text: String
 }

@@ -1,9 +1,9 @@
 // wishbone-api: the single server endpoint for the Wishbone iOS app.
 // All wb_* tables are service-role only; the app never talks to the database directly.
-// Optional secret: SERPAPI_KEY (product lookup). Without it the HTML/JSON-LD parser is used.
+// Optional secret: SERPAPI_API_KEY (or SERPAPI_KEY), used when a store blocks direct reads.
 import { createClient } from "npm:@supabase/supabase-js@2.75.1";
 import {
-  ApiError, affiliate, decode, fetchHtml, merchantFrom, normalizeUrl, parseHtml, type Product, shopify, toPrice,
+  ApiError, affiliate, decode, fetchHtml, merchantFrom, slugQuery, normalizeUrl, parseHtml, type Product, shopify, toPrice,
 } from "./parse.ts";
 
 const cors = {
@@ -21,31 +21,60 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 }
 
-async function serpApi(url: string, key: string): Promise<Product> {
+function serpKey(): string | undefined {
+  return Deno.env.get("SERPAPI_API_KEY") ?? Deno.env.get("SERPAPI_KEY") ?? undefined;
+}
+
+async function serpGet(params: Record<string, string>, key: string): Promise<any> {
+  const s = new URL("https://serpapi.com/search.json");
+  for (const [k, v] of Object.entries(params)) s.searchParams.set(k, v);
+  s.searchParams.set("api_key", key);
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const s = new URL("https://serpapi.com/search");
-    s.searchParams.set("engine", "google_product");
-    s.searchParams.set("url", url);
-    s.searchParams.set("api_key", key);
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 6000);
-    const r = await fetch(s, { signal: ctrl.signal }).finally(() => clearTimeout(t));
-    if (!r.ok) return {};
-    const d = await r.json();
-    const p = d.product_results ?? d.shopping_results?.[0];
-    if (!p) return {};
-    return { title: p.title, brand: p.brand ?? p.source, price: toPrice(p.price), imageUrl: p.image ?? p.thumbnail };
+    const r = await fetch(s, { signal: ctrl.signal });
+    if (!r.ok) {
+      console.log(JSON.stringify({ serpapi: params.engine, status: r.status }));
+      return undefined;
+    }
+    return await r.json();
   } catch {
-    return {};
+    return undefined;
+  } finally {
+    clearTimeout(t);
   }
 }
 
-async function lookup(url: string): Promise<{ product: Product; adapter: string }> {
-  const key = Deno.env.get("SERPAPI_KEY");
-  if (key) {
-    const p = await serpApi(url, key);
-    if (p.title || p.imageUrl) return { product: p, adapter: "serpapi" };
+// For stores that block direct reads (Target, Etsy, Walmart…): find the product on Google Shopping by the
+// name in its link, preferring a result sold by the same store.
+async function serpApi(url: string, key: string): Promise<Product> {
+  const merchant = merchantFrom(url).toLowerCase();
+  let query = slugQuery(url);
+  if (!query) {
+    // No readable name in the link (e.g. /dp/ASIN): ask Google what the page is called.
+    const g = await serpGet({ engine: "google", q: url, num: "3", gl: "us", hl: "en" }, key);
+    const hit = g?.organic_results?.find((o: any) => typeof o?.link === "string" && o.link.includes(new URL(url).hostname.replace(/^www\./, "")))
+      ?? g?.organic_results?.[0];
+    query = hit?.title ? decode(String(hit.title)).replace(/\s*[|:–-]\s*[^|:–-]{2,40}$/, "") : "";
+    if (!query) return {};
   }
+  const d = await serpGet({ engine: "google_shopping", q: `${query} ${merchant}`.trim(), gl: "us", hl: "en", num: "10" }, key);
+  const results: any[] = d?.shopping_results ?? [];
+  if (!results.length) return { title: titleCase(query) };
+  const p = results.find((r) => String(r.source ?? "").toLowerCase().includes(merchant)) ?? results[0];
+  return {
+    title: p.title ? decode(String(p.title)) : titleCase(query),
+    brand: undefined,
+    price: typeof p.extracted_price === "number" ? p.extracted_price : toPrice(p.price),
+    imageUrl: p.thumbnail ?? p.serpapi_thumbnail,
+  };
+}
+
+function titleCase(s: string): string {
+  return s.replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+async function lookup(url: string): Promise<{ product: Product; adapter: string }> {
   if (/\/products\//.test(new URL(url).pathname)) {
     const s = await shopify(url);
     if (s.title && s.imageUrl) return { product: s, adapter: "shopify" };
@@ -55,8 +84,20 @@ async function lookup(url: string): Promise<{ product: Product; adapter: string 
     await new Promise((r) => setTimeout(r, 700));
     html = (await fetchHtml(url, 5000)) ?? html;
   }
-  if (!html) return { product: {}, adapter: "none" };
-  return { product: parseHtml(html, url), adapter: "html" };
+  const parsed = html ? parseHtml(html, url) : {};
+  if (parsed.title && parsed.imageUrl) return { product: parsed, adapter: "html" };
+  // The store blocked us or gave too little: fill the gaps from SerpAPI.
+  const key = serpKey();
+  if (key) {
+    const s = await serpApi(url, key);
+    if (s.title || s.imageUrl) {
+      return {
+        product: { title: parsed.title ?? s.title, brand: parsed.brand ?? s.brand, price: parsed.price ?? s.price, imageUrl: parsed.imageUrl ?? s.imageUrl },
+        adapter: parsed.title || parsed.imageUrl ? "html+serpapi" : "serpapi",
+      };
+    }
+  }
+  return { product: parsed, adapter: html ? "html" : "none" };
 }
 
 // ───────────────────────── Data helpers ─────────────────────────
