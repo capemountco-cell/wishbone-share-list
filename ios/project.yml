@@ -84,8 +84,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.capemount.wishbone.share
         TARGETED_DEVICE_FAMILY: "1,2"
-        # Lets the extension reach the app through the responder chain to open it.
-        APPLICATION_EXTENSION_API_ONLY: NO
         SKIP_INSTALL: YES
   WishboneTests:
     type: bundle.unit-test

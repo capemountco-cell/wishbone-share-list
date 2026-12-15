@@ -36,13 +36,16 @@ final class ShareViewController: UIViewController {
         Task { await model.load(items) }
     }
 
-    /// Opens the Wishbone app. Extensions can't call UIApplication.shared, but the
-    /// application object is reachable through the responder chain.
+    /// Opens the Wishbone app. Extensions can't call UIApplication.shared or open(_:), but the
+    /// application object is reachable through the responder chain and answers the same message.
     private func open(_ url: URL) -> Bool {
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
+        typealias OpenURL = @convention(c) (NSObject, Selector, NSURL, NSDictionary, (@convention(block) (Bool) -> Void)?) -> Void
         var responder: UIResponder? = self
         while let current = responder {
-            if let application = current as? UIApplication {
-                application.open(url, options: [:], completionHandler: nil)
+            if current is UIApplication, current.responds(to: selector) {
+                let open = unsafeBitCast(current.method(for: selector), to: OpenURL.self)
+                open(current, selector, url as NSURL, NSDictionary(), nil)
                 return true
             }
             responder = current.next
