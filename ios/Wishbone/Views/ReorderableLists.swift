@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The list cards on Home.
 /// - Tap: open the list.
@@ -13,7 +14,6 @@ struct ReorderableLists: View {
     let onAskDelete: (Wishlist) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var pressing = false
 
     @State private var order: [UUID]?
     @State private var frames: [UUID: CGRect] = [:]
@@ -42,9 +42,6 @@ struct ReorderableLists: View {
         }
         .coordinateSpace(name: space)
         .onPreferenceChange(CardFrames.self) { frames = $0 }
-        .onChange(of: pressing) { _, isPressing in
-            if !isPressing { finish() }
-        }
     }
 
     private func card(_ list: Wishlist) -> some View {
@@ -56,6 +53,25 @@ struct ReorderableLists: View {
                     Color.clear.preference(key: CardFrames.self, value: [list.id: geo.frame(in: .named(space))])
                 }
             )
+            // Touches go to UIKit recognizers so a swipe that starts on a card still scrolls the page:
+            // the hold only begins once the finger has stayed still for a moment.
+            .overlay {
+                HoldSurface(
+                    onTap: {
+                        guard !suppressTap, dragID == nil, holdID == nil else { return }
+                        onOpen(list.id)
+                    },
+                    onHoldBegan: {
+                        if holdID == nil && dragID == nil { beginHold(list) }
+                    },
+                    onHoldMoved: { t in
+                        if dragID == nil, hypot(t.width, t.height) > 10 { beginDrag(list) }
+                        if dragID == list.id { updateDrag(t.height) }
+                    },
+                    onHoldEnded: { finish() }
+                )
+                .accessibilityHidden(true)
+            }
             .overlay {
                 if holding {
                     RoundedRectangle(cornerRadius: 27, style: .continuous)
@@ -79,12 +95,6 @@ struct ReorderableLists: View {
             .offset(y: dragging ? fingerY - (frames[list.id]?.midY ?? fingerY) : 0)
             .zIndex(dragging ? 1 : 0)
             .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.75), value: holding)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                guard !suppressTap, dragID == nil, holdID == nil else { return }
-                onOpen(list.id)
-            }
-            .gesture(holdGesture(list))
             .transition(.scale(scale: 0.9).combined(with: .opacity))
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
@@ -93,22 +103,6 @@ struct ReorderableLists: View {
             .accessibilityAction(named: "Move up") { move(list.id, by: -1) }
             .accessibilityAction(named: "Move down") { move(list.id, by: 1) }
             .accessibilityAction(named: list.isOwnedHere ? "Delete" : "Remove") { onAskDelete(list) }
-    }
-
-    private func holdGesture(_ list: Wishlist) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.35)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(space)))
-            .updating($pressing) { value, state, _ in
-                if case .second(true, _) = value { state = true }
-            }
-            .onChanged { value in
-                guard case .second(true, let drag) = value else { return }
-                if holdID == nil && dragID == nil { beginHold(list) }
-                let moved = drag.map { hypot($0.translation.width, $0.translation.height) } ?? 0
-                if dragID == nil, moved > 10 { beginDrag(list) }
-                if dragID == list.id, let drag { updateDrag(drag.translation.height) }
-            }
-            .onEnded { _ in finish() }
     }
 
     // MARK: Hold to delete
@@ -183,6 +177,60 @@ struct ReorderableLists: View {
         guard let i = ids.firstIndex(of: id), ids.indices.contains(i + step) else { return }
         ids.swapAt(i, i + step)
         withAnimation { onReorder(ids) }
+    }
+}
+
+/// Tap, and touch-and-hold, for one card. UIKit's long press fails as soon as the finger moves before it fires,
+/// so the scroll view's pan wins a swipe; once the hold has begun, the scroll view stays still and the finger
+/// drags the card.
+private struct HoldSurface: UIViewRepresentable {
+    var onTap: () -> Void
+    var onHoldBegan: () -> Void
+    var onHoldMoved: (CGSize) -> Void
+    var onHoldEnded: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isAccessibilityElement = false
+        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.hold(_:)))
+        hold.minimumPressDuration = 0.35
+        hold.allowableMovement = 10
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap))
+        tap.require(toFail: hold)
+        view.addGestureRecognizer(hold)
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    final class Coordinator: NSObject {
+        var parent: HoldSurface
+        private var start: CGPoint = .zero
+
+        init(_ parent: HoldSurface) { self.parent = parent }
+
+        @objc func tap() { parent.onTap() }
+
+        @objc func hold(_ g: UILongPressGestureRecognizer) {
+            let point = g.location(in: nil)
+            switch g.state {
+            case .began:
+                start = point
+                parent.onHoldBegan()
+            case .changed:
+                parent.onHoldMoved(CGSize(width: point.x - start.x, height: point.y - start.y))
+            case .ended, .cancelled, .failed:
+                parent.onHoldEnded()
+            default:
+                break
+            }
+        }
     }
 }
 
