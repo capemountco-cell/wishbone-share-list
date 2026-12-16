@@ -175,6 +175,16 @@ enum WishLogic {
         currency.string(from: NSNumber(value: value)) ?? "$0.00"
     }
 
+    /// A short total for small spaces: "$845", "$2k", "$12k", "$1.2M".
+    static func formatShortTotal(_ value: Double) -> String {
+        let v = max(0, value)
+        if v < 999.5 { return "$\(Int(v.rounded()))" }
+        if v < 999_500 { return "$\(Int((v / 1000).rounded()))k" }
+        let millions = (v / 100_000).rounded() / 10
+        let text = millions == millions.rounded() ? String(Int(millions)) : String(format: "%.1f", millions)
+        return "$\(text)M"
+    }
+
     /// Parses what someone typed in a price field ("$1,299.99" → 1299.99). Empty means no price.
     static func parsePrice(_ text: String) -> Double? {
         let digits = text.replacingOccurrences(of: #"[^0-9.]"#, with: "", options: .regularExpression)

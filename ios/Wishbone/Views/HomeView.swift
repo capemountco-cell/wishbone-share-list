@@ -163,7 +163,8 @@ struct HomeView: View {
         return HStack(spacing: 8) {
             statTile("\(myLists.count)", myLists.count == 1 ? "List" : "Lists", Theme.text)
             statTile("\(items.count)", items.count == 1 ? "Gift" : "Gifts", Theme.text)
-            statTile(WishLogic.formatTotal(total), "Total", Theme.primaryInk)
+            statTile(WishLogic.formatShortTotal(total), "Total", Theme.primaryInk)
+                .accessibilityLabel("Total \(WishLogic.formatTotal(total))")
         }
     }
 
