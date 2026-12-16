@@ -16,17 +16,36 @@ struct HomeView: View {
     @State private var browser: IdentifiableURL?
     @State private var listToDelete: Wishlist?
     @State private var pasted: PendingImport?
+    /// Arrange mode: lists as short rows to drag into order. The id is the list held to get here.
+    @State private var arranging: Arranging?
+
+    private struct Arranging: Equatable {
+        var focus: UUID?
+    }
 
     private var myLists: [Wishlist] { store.sortedLists.filter(\.isOwnedHere) }
     private var friendLists: [Wishlist] { store.sortedLists.filter { !$0.isOwnedHere } }
 
     var body: some View {
         Group {
-            switch tab {
-            case .lists: listsTab
-            case .friends: friendsTab
+            if let arranging {
+                ArrangeLists(
+                    title: tab == .lists ? "Arrange lists" : "Arrange friends' lists",
+                    lists: tab == .lists ? myLists : friendLists,
+                    focus: arranging.focus,
+                    onMove: { store.reorder($0) },
+                    onDelete: { store.removeList($0.id) },
+                    onDone: { setArranging(nil) }
+                )
+                .transition(.opacity)
+            } else {
+                switch tab {
+                case .lists: listsTab
+                case .friends: friendsTab
+                }
             }
         }
+        .onChange(of: tab) { _, _ in arranging = nil }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -128,13 +147,16 @@ struct HomeView: View {
     }
 
     private func cards(_ lists: [Wishlist]) -> some View {
-        ReorderableLists(
+        ListCards(
             lists: lists,
             onOpen: { path.append($0) },
-            onReorder: { store.reorder($0) },
-            onDelete: { store.removeList($0.id) },
+            onArrange: { setArranging(Arranging(focus: $0)) },
             onAskDelete: { listToDelete = $0 }
         )
+    }
+
+    private func setArranging(_ value: Arranging?) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)) { arranging = value }
     }
 
     // MARK: Header
@@ -405,11 +427,8 @@ struct ListCard: View {
                         .foregroundStyle(Theme.muted)
                 }
                 Spacer(minLength: 0)
-                if let share = list.share {
-                    Tag(text: share.isOwner ? "Shared" : "Friend's", systemImage: "person.2.fill", fill: Theme.skyTint, ink: Theme.skyInk)
-                } else {
-                    Tag(text: "Private", systemImage: "iphone")
-                }
+                // Room for the ≡ Arrange handle drawn over the card.
+                Color.clear.frame(width: 36, height: 1)
             }
             .padding(.horizontal, 4)
             .padding(.bottom, 4)
@@ -417,10 +436,12 @@ struct ListCard: View {
         .padding(12)
         .wbCard(radius: 24)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the list")
+        .accessibilityValue(list.share == nil ? "Private" : (list.share?.isOwner == true ? "Shared" : "Friend's list"))
     }
 
-    private var summary: String {
+    private var summary: String { Self.summary(list) }
+
+    static func summary(_ list: Wishlist) -> String {
         let count = list.items.count
         let gifts = count == 1 ? "1 gift" : "\(count) gifts"
         guard count > 0 else { return "No gifts yet" }
