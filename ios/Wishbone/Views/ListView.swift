@@ -108,14 +108,10 @@ struct ListView: View {
                 }
             }
         }
-        .alert("Rename list", isPresented: $renaming) {
-            TextField("List name", text: $renameText)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") {
-                let name = renameText
-                Task {
-                    do { try await store.renameList(listID, to: name) } catch { store.show(error) }
-                }
+        .nameModal(isPresented: $renaming, title: "Rename list", systemImage: "pencil", placeholder: "List name",
+                   initial: { renameText }) { name in
+            Task {
+                do { try await store.renameList(listID, to: name) } catch { store.show(error) }
             }
         }
         .alert("I'm buying it", isPresented: Binding(get: { claimTarget != nil }, set: { if !$0 { claimTarget = nil } })) {

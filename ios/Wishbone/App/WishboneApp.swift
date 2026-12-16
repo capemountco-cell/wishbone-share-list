@@ -137,7 +137,6 @@ struct ChooseListSheet: View {
 
     @Environment(WishlistStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var newName = ""
     @State private var creating = false
 
     var body: some View {
@@ -198,10 +197,9 @@ struct ChooseListSheet: View {
             .padding(20)
         }
         .background(Theme.background.ignoresSafeArea())
-        .alert("New wishlist", isPresented: $creating) {
-            TextField("My wishlist", text: $newName)
-            Button("Cancel", role: .cancel) {}
-            Button("Create") { onPick(store.createList(name: newName).id) }
+        .nameModal(isPresented: $creating, title: "New wishlist", systemImage: "plus", placeholder: "My wishlist",
+                   confirmTitle: "Create") { name in
+            onPick(store.createList(name: name).id)
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
