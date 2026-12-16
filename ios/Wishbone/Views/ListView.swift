@@ -207,6 +207,12 @@ struct ListView: View {
             }
             .font(.wb(.footnote, .bold))
             .foregroundStyle(Theme.muted)
+
+            if list.surpriseMode && list.isOwnedHere {
+                Label("Surprise mode: you won't see which gifts friends are buying", systemImage: "eye.slash.fill")
+                    .font(.wb(.footnote, .bold))
+                    .foregroundStyle(Theme.grapeInk)
+            }
         }
         .wbCard(padding: 16)
         .animation(.default, value: totals)
@@ -306,7 +312,12 @@ struct ListView: View {
                     } label: {
                         Label("Rename", systemImage: "pencil")
                     }
-                    Toggle(isOn: Binding(get: { list.surpriseMode }, set: { store.setSurpriseMode($0, for: listID) })) {
+                    Toggle(isOn: Binding(get: { list.surpriseMode }, set: { on in
+                        store.setSurpriseMode(on, for: listID)
+                        Haptics.tap()
+                        store.show(on ? "Surprise mode on: gifts friends are buying stay hidden from you"
+                                      : "Surprise mode off: you'll see which gifts are claimed", .info)
+                    })) {
                         Label("Surprise mode", systemImage: "eye.slash")
                     }
                 }
