@@ -112,9 +112,9 @@ enum Occasion: String, Codable, CaseIterable, Identifiable, Hashable {
         switch self {
         case .birthday: return "Birthday"
         case .holidays: return "Holidays"
-        case .wedding: return "Wedding"
+        case .wedding: return "Finds"
         case .pets: return "Pets"
-        case .home: return "New home"
+        case .home: return "Home"
         case .me: return "Just me"
         case .general: return "Wishlist"
         }
@@ -124,7 +124,7 @@ enum Occasion: String, Codable, CaseIterable, Identifiable, Hashable {
         switch self {
         case .birthday: return "My birthday"
         case .holidays: return "Holiday wishlist"
-        case .wedding: return "Our wedding"
+        case .wedding: return "My finds"
         case .pets: return "Pet wishlist"
         case .home: return "Home wishlist"
         case .me: return "Things I want"
