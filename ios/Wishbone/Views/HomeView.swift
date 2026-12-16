@@ -16,36 +16,17 @@ struct HomeView: View {
     @State private var browser: IdentifiableURL?
     @State private var listToDelete: Wishlist?
     @State private var pasted: PendingImport?
-    /// Arrange mode: lists as short rows to drag into order. The id is the list held to get here.
-    @State private var arranging: Arranging?
-
-    private struct Arranging: Equatable {
-        var focus: UUID?
-    }
 
     private var myLists: [Wishlist] { store.sortedLists.filter(\.isOwnedHere) }
     private var friendLists: [Wishlist] { store.sortedLists.filter { !$0.isOwnedHere } }
 
     var body: some View {
         Group {
-            if let arranging {
-                ArrangeLists(
-                    title: tab == .lists ? "Arrange lists" : "Arrange friends' lists",
-                    lists: tab == .lists ? myLists : friendLists,
-                    focus: arranging.focus,
-                    onMove: { store.reorder($0) },
-                    onDelete: { store.removeList($0.id) },
-                    onDone: { setArranging(nil) }
-                )
-                .transition(.opacity)
-            } else {
-                switch tab {
-                case .lists: listsTab
-                case .friends: friendsTab
-                }
+            switch tab {
+            case .lists: listsTab
+            case .friends: friendsTab
             }
         }
-        .onChange(of: tab) { _, _ in arranging = nil }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -110,53 +91,55 @@ struct HomeView: View {
     // MARK: Tabs
 
     private var listsTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header(title: "My Wishlists") {
-                    HeaderButton(systemImage: "doc.on.clipboard", label: "Add a copied link", tint: Theme.pinkTint, ink: Theme.primaryInk, edge: Color(hex: 0xE88AA3)) {
-                        pasteCopiedLinks()
+        List {
+            plainRow {
+                VStack(alignment: .leading, spacing: 16) {
+                    header(title: "My Wishlists") {
+                        HeaderButton(systemImage: "doc.on.clipboard", label: "Add a copied link", tint: Theme.pinkTint, ink: Theme.primaryInk, edge: Color(hex: 0xE88AA3)) {
+                            pasteCopiedLinks()
+                        }
                     }
-                }
-                if !myLists.isEmpty { stats }
-                if myLists.isEmpty {
-                    emptyState
-                } else {
-                    cards(myLists)
-                }
-                if store.giftsEnabled && !store.gifts.isEmpty {
-                    giftIdeas
+                    if myLists.isEmpty { emptyState } else { stats }
                 }
             }
-            .modifier(TabContent(reduceMotion: reduceMotion, ids: myLists.map(\.id)))
+            rows(myLists)
+            if store.giftsEnabled && !store.gifts.isEmpty {
+                plainRow(horizontal: 0) { giftIdeas }
+            }
         }
+        .modifier(HomeListStyle(reduceMotion: reduceMotion, ids: myLists.map(\.id)))
     }
 
     private var friendsTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        List {
+            plainRow {
                 header(title: "Friends") {
                     HeaderButton(systemImage: "number", label: "Open a friend's list with a PIN", tint: Theme.skyTint, ink: Theme.skyInk, edge: Color(hex: 0x9CC3EC)) {
                         showPin = true
                     }
                 }
-                cards(friendLists)
-                pinCard
             }
-            .modifier(TabContent(reduceMotion: reduceMotion, ids: friendLists.map(\.id)))
+            rows(friendLists)
+            plainRow { pinCard }
         }
+        .modifier(HomeListStyle(reduceMotion: reduceMotion, ids: friendLists.map(\.id)))
     }
 
-    private func cards(_ lists: [Wishlist]) -> some View {
-        ListCards(
+    private func rows(_ lists: [Wishlist]) -> some View {
+        ListRows(
             lists: lists,
             onOpen: { path.append($0) },
-            onArrange: { setArranging(Arranging(focus: $0)) },
-            onAskDelete: { listToDelete = $0 }
+            onMove: { store.reorder($0) },
+            onDelete: { store.removeList($0.id) }
         )
     }
 
-    private func setArranging(_ value: Arranging?) {
-        withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)) { arranging = value }
+    /// A row of the page that isn't a list: no separator, background or swipe.
+    private func plainRow(horizontal: CGFloat = 20, @ViewBuilder _ content: () -> some View) -> some View {
+        content()
+            .listRowInsets(EdgeInsets(top: 8, leading: horizontal, bottom: 8, trailing: horizontal))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 
     // MARK: Header
@@ -292,6 +275,7 @@ struct HomeView: View {
                     .font(.wb(.footnote, .bold))
                     .foregroundStyle(Theme.muted)
             }
+            .padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
                     ForEach(store.gifts) { gift in
@@ -314,21 +298,21 @@ struct HomeView: View {
                 .padding(.vertical, 2)
                 .padding(.horizontal, 20)
             }
-            .padding(.horizontal, -20)
         }
         .padding(.top, 8)
     }
 }
 
-/// Shared padding and width for both tabs.
-private struct TabContent: ViewModifier {
+/// Both tabs: a plain list on the page background, as wide as the rest of the app.
+private struct HomeListStyle: ViewModifier {
     let reduceMotion: Bool
     let ids: [UUID]
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 1)
             .frame(maxWidth: Theme.maxContentWidth)
             .frame(maxWidth: .infinity)
             .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.8), value: ids)
@@ -405,74 +389,6 @@ struct BottomBar: View {
         .frame(maxWidth: .infinity)
         .offset(y: -26)
         .padding(.bottom, -26)
-    }
-}
-
-/// A wishlist on the home screen: a three-picture collage, its name and totals.
-struct ListCard: View {
-    let list: Wishlist
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            collage
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(list.name)
-                        .font(.wb(.title3, .black))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Text(summary)
-                        .font(.wb(.subheadline, .bold))
-                        .foregroundStyle(Theme.muted)
-                }
-                Spacer(minLength: 0)
-                // Room for the ≡ Arrange handle drawn over the card.
-                Color.clear.frame(width: 36, height: 1)
-            }
-            .padding(.horizontal, 4)
-            .padding(.bottom, 4)
-        }
-        .padding(12)
-        .wbCard(radius: 24)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(list.share == nil ? "Private" : (list.share?.isOwner == true ? "Shared" : "Friend's list"))
-    }
-
-    private var summary: String { Self.summary(list) }
-
-    static func summary(_ list: Wishlist) -> String {
-        let count = list.items.count
-        let gifts = count == 1 ? "1 gift" : "\(count) gifts"
-        guard count > 0 else { return "No gifts yet" }
-        return "\(gifts) · \(WishLogic.formatTotal(WishLogic.totals(list.items).total))"
-    }
-
-    private var collage: some View {
-        let images = Array(list.items.compactMap(\.imageURL).prefix(3))
-        let tints: [Color] = [list.occasion.tint, Theme.sunTint, Theme.mintTint]
-        return HStack(spacing: 6) {
-            ForEach(0..<3, id: \.self) { i in
-                Group {
-                    if i < images.count {
-                        ProductImage(urlString: images[i], tint: tints[i])
-                    } else {
-                        Rectangle().fill(tints[i])
-                            .overlay {
-                                if i == 0 {
-                                    Image(systemName: list.occasion.symbol)
-                                        .font(.system(size: 34, weight: .bold, design: .rounded))
-                                        .foregroundStyle(list.occasion.ink)
-                                }
-                            }
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 120)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 
