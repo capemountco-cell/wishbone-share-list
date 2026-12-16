@@ -145,6 +145,8 @@ struct Wishlist: Codable, Identifiable, Hashable {
     var surpriseMode: Bool
     var lastSynced: Date?
     var occasion: Occasion
+    /// A free-text note on the list: sizes, colours, anything worth knowing. Shared with friends.
+    var notes: String
 
     init(
         id: UUID = UUID(),
@@ -155,7 +157,8 @@ struct Wishlist: Codable, Identifiable, Hashable {
         share: ShareInfo? = nil,
         surpriseMode: Bool = false,
         lastSynced: Date? = nil,
-        occasion: Occasion = .general
+        occasion: Occasion = .general,
+        notes: String = ""
     ) {
         self.id = id
         self.name = name
@@ -166,10 +169,11 @@ struct Wishlist: Codable, Identifiable, Hashable {
         self.surpriseMode = surpriseMode
         self.lastSynced = lastSynced
         self.occasion = occasion
+        self.notes = notes
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, items, createdAt, updatedAt, share, surpriseMode, lastSynced, occasion
+        case id, name, items, createdAt, updatedAt, share, surpriseMode, lastSynced, occasion, notes
     }
 
     init(from decoder: Decoder) throws {
@@ -183,6 +187,7 @@ struct Wishlist: Codable, Identifiable, Hashable {
         surpriseMode = (try? c.decodeIfPresent(Bool.self, forKey: .surpriseMode)) ?? false
         lastSynced = try? c.decodeIfPresent(Date.self, forKey: .lastSynced)
         occasion = (try? c.decodeIfPresent(Occasion.self, forKey: .occasion)) ?? .general
+        notes = (try? c.decodeIfPresent(String.self, forKey: .notes)) ?? ""
     }
 
     var isShared: Bool { share != nil }
@@ -236,6 +241,7 @@ struct RemoteList: Decodable, Hashable {
     let id: String
     let pin: String
     let name: String?
+    var notes: String? = nil
 }
 
 struct ListEnvelope: Decodable {

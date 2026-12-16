@@ -13,6 +13,7 @@ struct ListView: View {
     @State private var input = ""
     @State private var showShare = false
     @State private var renaming = false
+    @State private var editingNote = false
     @State private var renameText = ""
     @State private var editing: WishItem?
     @State private var browser: IdentifiableURL?
@@ -40,6 +41,7 @@ struct ListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 summaryCard(list)
+                noteCard(list)
                 if !list.items.isEmpty { sortChips }
                 grid(list)
             }
@@ -108,6 +110,15 @@ struct ListView: View {
                 }
             }
         }
+        .nameModal(isPresented: $editingNote, title: "Note", systemImage: "note.text", placeholder: "Shoe size 7.5, ring size 6…",
+                   initial: { store.list(listID)?.notes ?? "" },
+                   style: NameModalStyle(fieldLabel: "Sizes, colours, anything worth knowing", multiline: true, allowEmpty: true,
+                                         footnote: "Friends see this note when you share the list.",
+                                         badgeTint: Theme.sunTint, badgeInk: Theme.sunInk)) { text in
+            Task {
+                do { try await store.setNotes(text, for: listID) } catch { store.show(error) }
+            }
+        }
         .nameModal(isPresented: $renaming, title: "Rename list", systemImage: "pencil", placeholder: "List name",
                    initial: { renameText }) { name in
             Task {
@@ -162,6 +173,74 @@ struct ListView: View {
     private func afterClosingDetail(_ next: @escaping () -> Void) {
         selected = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: next)
+    }
+
+    // MARK: Note
+
+    /// A small sticky under the summary for things that aren't gifts (sizes, colours). Only the owner can edit it.
+    @ViewBuilder
+    private func noteCard(_ list: Wishlist) -> some View {
+        let editable = list.isOwnedHere
+        if !list.notes.isEmpty {
+            let card = HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "note.text")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Theme.sunInk)
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Note")
+                        .font(.wb(.footnote, .black))
+                        .foregroundStyle(Theme.sunInk)
+                    Text(list.notes)
+                        .font(.wb(.body, .heavy))
+                        .foregroundStyle(Theme.text)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if editable {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.sunInk)
+                        .frame(width: 32, height: 32)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(hex: 0xFFF6D6), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color(hex: 0xF3DE9A), lineWidth: 2)
+            }
+            .accessibilityElement(children: .combine)
+
+            if editable {
+                Button { editingNote = true } label: { card }
+                    .buttonStyle(CardPressStyle())
+                    .accessibilityHint("Edit the note")
+            } else {
+                card
+            }
+        } else if editable {
+            Button {
+                editingNote = true
+            } label: {
+                Label("Add a note: sizes, colours, anything", systemImage: "note.text")
+                    .font(.wb(.subheadline, .black))
+                    .foregroundStyle(Theme.sunInk)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(Color(hex: 0xE5D9B3), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     // MARK: Summary

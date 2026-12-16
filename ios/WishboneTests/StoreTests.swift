@@ -312,6 +312,47 @@ final class StoreTests: XCTestCase {
         XCTAssertNotNil(store.list(list.id), "The list stays on the phone")
     }
 
+    func testNotesStayOnDeviceThenShareAndSyncToFriends() async throws {
+        var remoteNotes = ""
+        MockServer.handler = { action, body in
+            switch action {
+            case "publish_list":
+                remoteNotes = body["notes"] as? String ?? ""
+                return (200, ["list": ["id": "r1", "pin": "777111", "name": "Bre", "notes": remoteNotes], "items": [], "ownerToken": "tok"])
+            case "set_list_notes":
+                XCTAssertEqual(body["ownerToken"] as? String, "tok")
+                remoteNotes = body["notes"] as? String ?? ""
+                return (200, ["list": ["id": "r1", "pin": "777111", "name": "Bre", "notes": remoteNotes]])
+            case "open_list":
+                return (200, ["list": ["id": "r1", "pin": "777111", "name": "Bre", "notes": remoteNotes], "items": []])
+            default:
+                XCTFail("Unexpected \(action)")
+                return (500, [:])
+            }
+        }
+        let store = makeStore()
+        let list = store.createList(name: "Bre")
+        let before = MockServer.calls.count
+        try await store.setNotes("  Shoe size 7.5\n", for: list.id)
+        XCTAssertEqual(store.list(list.id)?.notes, "Shoe size 7.5", "trimmed")
+        XCTAssertEqual(MockServer.calls.count, before, "a private list's note never leaves the phone")
+        XCTAssertEqual(makeStore().list(list.id)?.notes, "Shoe size 7.5", "saved to disk")
+
+        try await store.startSharing(list.id)
+        XCTAssertEqual(remoteNotes, "Shoe size 7.5", "sharing sends the note")
+        try await store.setNotes("Shoe size 7.5 · ring 6", for: list.id)
+        XCTAssertEqual(remoteNotes, "Shoe size 7.5 · ring 6")
+
+        let friendFile = FileManager.default.temporaryDirectory.appendingPathComponent("friend-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: friendFile) }
+        let friend = WishlistStore(api: store.api, fileURL: friendFile, defaults: UserDefaults(suiteName: "friend-\(UUID())")!)
+        let friendID = try await friend.openShared(pin: "777111")
+        XCTAssertEqual(friend.list(friendID)?.notes, "Shoe size 7.5 · ring 6", "friends see the note")
+        remoteNotes = ""
+        await friend.sync(friendID)
+        XCTAssertEqual(friend.list(friendID)?.notes, "", "a cleared note clears for friends")
+    }
+
     func testOpenSharedListAndSync() async throws {
         var serverItems: [[String: Any]] = [StoreTests.itemJSON()]
         MockServer.handler = { action, body in

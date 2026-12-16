@@ -8,6 +8,14 @@ struct NameModal: View {
     let placeholder: String
     let confirmTitle: String
     let initial: String
+    var fieldLabel = "List name"
+    /// A few lines of free text (a note) instead of one name.
+    var multiline = false
+    /// Saving nothing is allowed (it clears a note).
+    var allowEmpty = false
+    var footnote: String? = nil
+    var badgeTint = Theme.pinkTint
+    var badgeInk = Theme.primaryInk
     let onSave: (String) -> Void
     let onClose: () -> Void
 
@@ -47,9 +55,9 @@ struct NameModal: View {
             HStack(spacing: 12) {
                 Image(systemName: systemImage)
                     .font(.system(size: 19, weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.primaryInk)
+                    .foregroundStyle(badgeInk)
                     .frame(width: 44, height: 44)
-                    .background(Theme.pinkTint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(badgeTint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .accessibilityHidden(true)
                 Text(title)
                     .font(.wb(.title2, .black))
@@ -58,19 +66,27 @@ struct NameModal: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("List name")
+                Text(fieldLabel)
                     .font(.wb(.footnote, .heavy))
                     .foregroundStyle(Theme.muted)
                     .accessibilityHidden(true)
-                HStack(spacing: 4) {
-                    TextField(placeholder, text: $text)
-                        .font(.wb(.title3, .heavy))
-                        .foregroundStyle(Theme.text)
-                        .tint(Theme.primary)
-                        .focused($focused)
-                        .submitLabel(.done)
-                        .onSubmit(save)
-                        .accessibilityLabel("List name")
+                HStack(alignment: multiline ? .top : .center, spacing: 4) {
+                    Group {
+                        if multiline {
+                            TextField(placeholder, text: $text, axis: .vertical)
+                                .lineLimit(3...8)
+                                .padding(.vertical, 12)
+                        } else {
+                            TextField(placeholder, text: $text)
+                                .submitLabel(.done)
+                                .onSubmit(save)
+                        }
+                    }
+                    .font(.wb(multiline ? .body : .title3, .heavy))
+                    .foregroundStyle(Theme.text)
+                    .tint(Theme.primary)
+                    .focused($focused)
+                    .accessibilityLabel(fieldLabel)
                     if !text.isEmpty {
                         Button {
                             text = ""
@@ -94,6 +110,13 @@ struct NameModal: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { focused = true }
+                if let footnote {
+                    Text(footnote)
+                        .font(.wb(.footnote, .bold))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
             }
 
             HStack(spacing: 10) {
@@ -102,7 +125,7 @@ struct NameModal: View {
                                                    height: 52, radius: 16, font: .wb(.headline, .black)))
                 Button(confirmTitle, action: save)
                     .buttonStyle(ChunkyButtonStyle(height: 52, radius: 16, font: .wb(.headline, .black)))
-                    .disabled(trimmed.isEmpty)
+                    .disabled(trimmed.isEmpty && !allowEmpty)
             }
         }
         .padding(.horizontal, 20)
@@ -125,7 +148,7 @@ struct NameModal: View {
     }
 
     private func save() {
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty || allowEmpty else { return }
         Haptics.success()
         let name = trimmed
         dismiss { onSave(name) }
@@ -155,11 +178,23 @@ extension View {
         placeholder: String,
         confirmTitle: String = "Save",
         initial: @escaping () -> String = { "" },
+        style: NameModalStyle = NameModalStyle(),
         onSave: @escaping (String) -> Void
     ) -> some View {
         modifier(NameModalPresenter(isPresented: isPresented, title: title, systemImage: systemImage,
-                                    placeholder: placeholder, confirmTitle: confirmTitle, initial: initial, onSave: onSave))
+                                    placeholder: placeholder, confirmTitle: confirmTitle, initial: initial,
+                                    style: style, onSave: onSave))
     }
+}
+
+/// The parts of a `NameModal` that change between a name and a note.
+struct NameModalStyle {
+    var fieldLabel = "List name"
+    var multiline = false
+    var allowEmpty = false
+    var footnote: String? = nil
+    var badgeTint = Theme.pinkTint
+    var badgeInk = Theme.primaryInk
 }
 
 private struct NameModalPresenter: ViewModifier {
@@ -169,6 +204,7 @@ private struct NameModalPresenter: ViewModifier {
     let placeholder: String
     let confirmTitle: String
     let initial: () -> String
+    let style: NameModalStyle
     let onSave: (String) -> Void
 
     @State private var cover = false
@@ -186,7 +222,9 @@ private struct NameModalPresenter: ViewModifier {
             }
             .fullScreenCover(isPresented: $cover) {
                 NameModal(title: title, systemImage: systemImage, placeholder: placeholder, confirmTitle: confirmTitle,
-                          initial: initial(), onSave: onSave) {
+                          initial: initial(), fieldLabel: style.fieldLabel, multiline: style.multiline,
+                          allowEmpty: style.allowEmpty, footnote: style.footnote, badgeTint: style.badgeTint,
+                          badgeInk: style.badgeInk, onSave: onSave) {
                     var transaction = Transaction()
                     transaction.disablesAnimations = true
                     withTransaction(transaction) { cover = false }

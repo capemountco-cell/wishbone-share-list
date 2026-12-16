@@ -118,9 +118,13 @@ final class APIClient: @unchecked Sendable {
         try await call("preview", ["url": url, "shareToFeed": shareToFeed], timeout: 40)
     }
 
-    func publish(name: String, items: [WishItem]) async throws -> ListEnvelope {
+    func publish(name: String, notes: String = "", items: [WishItem]) async throws -> ListEnvelope {
         let encoded = try JSONSerialization.jsonObject(with: WBJSON.encoder.encode(items))
-        return try await call("publish_list", ["name": name, "items": encoded], timeout: 40)
+        return try await call("publish_list", ["name": name, "notes": notes, "items": encoded], timeout: 40)
+    }
+
+    func setNotes(pin: String, ownerToken: String, notes: String) async throws -> ListEnvelope {
+        try await call("set_list_notes", ["pin": pin, "ownerToken": ownerToken, "notes": notes])
     }
 
     func open(pin: String) async throws -> ListEnvelope {

@@ -12,7 +12,7 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
 };
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -170,7 +170,7 @@ async function photos(url: string, title: string | undefined): Promise<{ url: st
 
 // ───────────────────────── Data helpers ─────────────────────────
 const ITEM_COLS = "id,list_id,url,affiliate_url,merchant,title,brand,price,image_url,image_picked,status,claimed,claimed_by,note,created_at,updated_at";
-const LIST_COLS = "id,pin,name,created_at,updated_at";
+const LIST_COLS = "id,pin,name,notes,created_at,updated_at";
 
 function cleanPin(pin: unknown): string {
   const s = String(pin ?? "").replace(/\D/g, "");
@@ -307,7 +307,7 @@ async function handle(action: string, b: any, req: Request): Promise<unknown> {
       let list: any;
       for (let i = 0; i < 8 && !list; i++) {
         const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
-        const { data, error } = await db.from("wb_lists").insert({ pin, name, owner_hash: ownerHash }).select(LIST_COLS).single();
+        const { data, error } = await db.from("wb_lists").insert({ pin, name, notes: trimText(b.notes, 1000), owner_hash: ownerHash }).select(LIST_COLS).single();
         if (!error) list = data;
         else if (error.code !== "23505") throw error;
       }
@@ -338,6 +338,14 @@ async function handle(action: string, b: any, req: Request): Promise<unknown> {
     case "rename_list": {
       const list = await ownedList(b);
       const { data, error } = await db.from("wb_lists").update({ name: trimText(b.name, 60), updated_at: new Date().toISOString() })
+        .eq("id", list.id).select(LIST_COLS).single();
+      if (error) throw error;
+      return { list: data };
+    }
+
+    case "set_list_notes": {
+      const list = await ownedList(b);
+      const { data, error } = await db.from("wb_lists").update({ notes: trimText(b.notes, 1000), updated_at: new Date().toISOString() })
         .eq("id", list.id).select(LIST_COLS).single();
       if (error) throw error;
       return { list: data };

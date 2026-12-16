@@ -176,6 +176,22 @@ final class WishlistStore {
         update(id) { $0.name = clean }
     }
 
+    /// Saves the list's note (trimmed, up to 1,000 characters). On a list you shared, friends see it too.
+    func setNotes(_ text: String, for id: UUID) async throws {
+        guard let list = list(id) else { return }
+        let clean = Self.cleanNotes(text)
+        guard clean != list.notes else { return }
+        if let share = list.share {
+            guard let token = share.ownerToken else { throw APIError.notOwner }
+            _ = try await api.setNotes(pin: share.pin, ownerToken: token, notes: clean)
+        }
+        update(id) { $0.notes = clean }
+    }
+
+    static func cleanNotes(_ text: String) -> String {
+        String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000))
+    }
+
     func setSurpriseMode(_ on: Bool, for id: UUID) {
         update(id, touch: false) { $0.surpriseMode = on }
     }
@@ -372,7 +388,7 @@ final class WishlistStore {
 
     func startSharing(_ id: UUID) async throws {
         guard let list = list(id), list.share == nil else { return }
-        let env = try await api.publish(name: list.name, items: list.items)
+        let env = try await api.publish(name: list.name, notes: list.notes, items: list.items)
         guard let token = env.ownerToken else { throw APIError.unknown }
         update(id) { l in
             l.share = ShareInfo(pin: env.list.pin, remoteID: env.list.id, ownerToken: token)
@@ -406,7 +422,8 @@ final class WishlistStore {
             name: env.list.name?.isEmpty == false ? env.list.name! : "Shared Wishlist",
             items: env.items ?? [],
             share: ShareInfo(pin: pin, remoteID: env.list.id, ownerToken: nil),
-            lastSynced: Date()
+            lastSynced: Date(),
+            notes: env.list.notes ?? ""
         )
         lists.insert(list, at: 0)
         save()
@@ -421,10 +438,13 @@ final class WishlistStore {
             guard let current = list(id) else { return }
             let name = env.list.name?.isEmpty == false ? env.list.name! : current.name
             let items = env.items ?? current.items
-            if items != current.items || name != current.name {
+            // This phone writes the owner's note; everyone else takes the online one.
+            let notes = share.isOwner ? current.notes : (env.list.notes ?? "")
+            if items != current.items || name != current.name || notes != current.notes {
                 update(id, touch: false) { l in
                     l.name = name
                     l.items = items
+                    l.notes = notes
                 }
             }
             update(id, touch: false) { $0.lastSynced = Date() }
