@@ -331,3 +331,14 @@ Safari or a shopping app, pick a list, and the app imports it next time it opens
   (or `SERPAPI_KEY`), used to fill in product details for stores that block page reads.
 - **CI:** `.github/workflows/ios.yml` runs the server parser tests (Deno) and the app unit tests, then builds an
   unsigned Release `Wishbone.ipa` (artifact *Wishbone-ipa*) for sideloading with Sideloadly/AltStore.
+
+## Wishbone on the web (matches the iPhone app)
+
+The website at `/` is the same app as the iPhone app, built from `src/wb/` (a port of `ios/Wishbone`):
+Home with **Lists / New list / Friends**, list pages with the summary card, note, sort chips and gift grid,
+and the same sheets (share with PIN + QR, open a friend's list, add many, gift details, change photo, edit, settings).
+
+- **Saved in the browser:** lists live in `localStorage` (no account), like the app keeps them on the phone.
+- **Same server as the app:** it calls `supabase/functions/wishbone-api`, so a PIN shared from the iPhone app opens on the web, and the other way round.
+- **Share links:** `/list/123456` opens a shared list by its PIN. Older `/list/<uuid>` links from the previous web app still open the old page.
+- **Web differences:** Remind adds the reminder to your calendar (an `.ics` file) instead of a phone notification; Paste asks the browser for clipboard access; there is no share-sheet extension.
